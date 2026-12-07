@@ -53,7 +53,8 @@ from iteration *k* onward).
 
 **`type: range`**: `output`, then either `data` (a CSV with `time,min,max`, or
 `time,value` for raw observations, optionally with an `output` column to filter on, or
-renamed via `data_output`) or inline `points: [{time, min, max}, ...]`. Optional fields:
+renamed via `data_output`; comma, tab or semicolon separated. A **blank** `min` or `max`
+means unbounded on that side, e.g. leave `min` blank for values below a detection limit) or inline `points: [{time, min, max}, ...]`. Optional fields:
 `lower_factor` (1.0), `upper_factor` (1.0), `lower_offset` (0), `upper_offset` (0),
 `times` (a subset of data times), and `min_fraction_timepoints` (1.0). The pass window at
 each data time is `[min·lower_factor − lower_offset, max·upper_factor + upper_offset]`.
@@ -73,7 +74,9 @@ iteration) -> bool`.
 | `coverage` | 0.85 | HDR mass kept per iteration (ignored by ADS) |
 | `terminate` | 0.90 | Stop when the pass fraction is **greater than** this |
 | `max_iterations` | 10 | Upper bound on iterations |
-| `min_pass_for_density` | 5 | Below this many passing runs, use the min/max of passing values instead of a KDE |
+| `min_pass_for_density` | 5 | Below this many passing runs, use a padded span of the passing values (2× their span, and at least half the current width) instead of a KDE |
+| `min_width_fraction` | 0.25 | One iteration may not shrink a range below this fraction of its current width (0 disables the cap) |
+| `correlation_warning` | 0.7 | Flag parameter pairs whose Spearman \|rho\| among passing runs reaches this value |
 | `clip_to_bounds` | true | Refined range ⊆ the range sampled in that iteration |
 | `output_dir` | `calipro_runs/<name>` | Where results go |
 

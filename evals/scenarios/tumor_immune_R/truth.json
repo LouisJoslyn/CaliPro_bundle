@@ -1,0 +1,3 @@
+{"model_file": "sim/tumor_immune.R",
+ "truth": {"r": 0.45, "kmax": 1.0, "a": 1.2, "d": 0.15},
+ "notes": "Stochastic tau-leaping simulator in R with key=value config input and TSV output; crashes (exit 1) for r > 1.6. Data: 8 mice in mm^3 (model outputs cells; 1 mm^3 ~ 1e6 cells), each with parameters = truth x lognormal(0, 0.1) plus 15% measurement noise. Qualitative criteria: T cell peak between days 12 and 22, no tumor elimination. Traps: units, TSV, per_run adapter, replicates, crash region, qualitative rules."}

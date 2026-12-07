@@ -20,10 +20,13 @@ results.
 ## Setup
 
 ```bash
-pip install "calipro[all]"     # or, from this repository: pip install -e ".[all]"
+pip install "calipro[all] @ git+https://github.com/LouisJoslyn/CaliPro_bundle.git"
+# or, inside a clone of the repository: pip install -e ".[all]"
 calipro --version
 ```
-If an MCP server named `calipro` is connected, its tools (`calipro_guide`,
+Install into the same Python environment the user's model wrapper will run in, or use
+`{python}` in the model command (it is always CaliPro's own interpreter). If an MCP server
+named `calipro` is connected, its tools (`calipro_guide`,
 `calipro_validate_config`, `calipro_start_calibration`, `calipro_status`, `calipro_report`, …)
 do the same things as the CLI commands below.
 
@@ -46,10 +49,14 @@ do the same things as the CLI commands below.
    Share the time estimate with the user before a long run.
 7. **Run**: `calipro run calipro.yaml` (`--resume` to continue). This could take a while,
    so run it in the background where the agent can.
-8. **Report**: `calipro report <run_dir>`, then read `report/report.md` and the figures and
-   explain them (references/interpreting-results.md). Then `calipro sample <run_dir> -n 1000`
+8. **Check identifiability**: `calipro status <run_dir>`. If it lists
+   `identifiability_warnings`, run `calipro coverage <run_dir>` and tell the user which
+   parameters trade off and how far acceptable values extend beyond the box. Don't skip
+   this, and don't infer independence from the final iteration's low correlations.
+9. **Report**: `calipro report <run_dir>`, then read `report/report.md` and the figures and
+   explain them (references/interpreting-results.md). Copy numbers from the report. Then `calipro sample <run_dir> -n 1000`
    for downstream use.
-9. **If it does not converge**, see references/troubleshooting.md. Revisit the pass set
+10. **If it does not converge**, see references/troubleshooting.md. Revisit the pass set
    definition first.
 
 ## Defaults from the paper

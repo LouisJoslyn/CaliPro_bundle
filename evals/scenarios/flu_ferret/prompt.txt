@@ -1,0 +1,7 @@
+Hi! I'd like to calibrate my influenza viral dynamics model with CaliPro.
+
+My project folder is {DIR}
+- model/viral.py: target-cell-limited model. The function simulate(beta, p, c, delta, T0, V0) returns a dict of time courses (V is viral titer in TCID50/mL, linear scale).
+- data/viral_titers.csv: nasal wash titers from 6 ferrets, log10 TCID50/mL, days 1-8. '<LOD' means below the detection limit of 0.5 log10.
+
+Plausible literature ranges: beta 1e-7 to 1e-3, p 1e-4 to 1, c 0.5 to 20 /day, delta 0.5 to 20 /day. T0 = 4e8 and V0 = 9.3e-2 are fixed. Please don't change my model code. At the end, tell me the calibrated parameter ranges and anything I should know about them.

@@ -116,8 +116,14 @@ number of iterations is inversely related to how lenient the definition is.
   outside;
 - in ADS, evaluates the fail density on the pass density's grid before subtracting. MATLAB
   subtracted two vectors evaluated on different grids;
-- falls back to the min/max of passing values when there are fewer than
-  `min_pass_for_density` passing runs (MATLAB errored);
+- with fewer than `min_pass_for_density` passing runs, uses a padded span of the passing
+  values (MATLAB errored). A plain min/max of a few points was found in testing to discard
+  acceptable regions;
+- caps the shrinkage of any range in one iteration (`min_width_fraction`, default 0.25);
+- reports parameter correlations among passing runs (`identifiability_warnings`) and
+  provides a coverage check (`calipro coverage`) that measures how much of the acceptable
+  space lies outside the final box. This addresses the paper's limitation that ranges are
+  refined one parameter at a time;
 - defaults to `find_hdr.m`'s densest-interval HDR (`method: hdr`), which produced the
   published Example 1. The Hyndman threshold HDR of `find_hdrcde.m` is available as
   `method: hdr_threshold`.

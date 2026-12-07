@@ -45,6 +45,12 @@ every timepoint, widened by a tolerance.
 timepoint. Missing timepoints are fine; only the data times are compared, and model output
 is linearly interpolated to them.
 
+**Censored data (below a detection limit).** On days where some observations are
+"<LOD", you only know the value is below the limit, so leave `min` **blank** (no lower
+bound) and set `max` to the largest observed value, or to the LOD if all are censored.
+Don't use placeholder numbers like −50 or 0. The trajectory plot shows censored rows as
+upper-bound markers.
+
 **Mean ± k·SD data**: precompute `min = mean − k·SD` and `max = mean + k·SD` into a
 `time,min,max` CSV.
 

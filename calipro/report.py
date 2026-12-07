@@ -21,7 +21,7 @@ import pandas as pd  # noqa: E402
 
 from .citation import CITATION_TEXT  # noqa: E402
 from .config import load_raw, parse  # noqa: E402
-from .passset import data_envelope, rule_at_iteration  # noqa: E402
+from .passset import data_envelope, rule_at_iteration, window  # noqa: E402
 
 PASS = "#257de0"   # categorical slot 1 (blue)
 FAIL = "#f47230"   # categorical slot 2 (orange)
@@ -165,9 +165,14 @@ def plot_trajectories(it_dir: Path, entry: dict, rules: list, path: Path, max_li
         if rule["type"] == "range":
             r = rule_at_iteration(rule, entry["iteration"])
             env = data_envelope(r)
-            ax.vlines(env["time"], env["min"], env["max"], color=INK, linewidth=2, label="data min–max")
-            ax.plot(env["time"], env["min"] * r.get("lower_factor", 1.0), color=INK, linestyle=":", linewidth=1, label="pass window")
-            ax.plot(env["time"], env["max"] * r.get("upper_factor", 1.0), color=INK, linestyle=":", linewidth=1)
+            both = env["min"].notna() & env["max"].notna()
+            ax.vlines(env["time"][both], env["min"][both], env["max"][both], color=INK, linewidth=2, label="data min–max")
+            upper_only = env["min"].isna() & env["max"].notna()
+            if upper_only.any():  # censored (e.g. below detection): only an upper bound
+                ax.plot(env["time"][upper_only], env["max"][upper_only], "v", color=INK, markersize=6, label="data upper bound only")
+            lo, hi = window(env, r)
+            ax.plot(env["time"], np.where(np.isfinite(lo), lo, np.nan), color=INK, linestyle=":", linewidth=1, label="pass window")
+            ax.plot(env["time"], np.where(np.isfinite(hi), hi, np.nan), color=INK, linestyle=":", linewidth=1)
         elif rule["type"] == "threshold":
             ax.axhline(rule_at_iteration(rule, entry["iteration"])["value"], color=INK, linestyle=":", linewidth=1, label="threshold")
         ax.plot([], [], color=PASS, label=f"pass ({len(pids)})")
@@ -186,6 +191,13 @@ def plot_trajectories(it_dir: Path, entry: dict, rules: list, path: Path, max_li
 
 def _fmt_range(r):
     return f"[{r[0]:.4g}, {r[1]:.4g}]"
+
+
+def _narrowing(initial, final, scale):
+    if scale == "log":
+        d0, d1 = np.log10(initial[1] / initial[0]), np.log10(final[1] / final[0])
+        return f"{d0:.2f} → {d1:.2f} decades"
+    return f"{(final[1] - final[0]) / (initial[1] - initial[0]):.3f} of initial width"
 
 
 def write_report(run_dir: str | Path) -> Path:
@@ -222,17 +234,41 @@ def write_report(run_dir: str | Path) -> Path:
         L.append(f"| {e['iteration']} | {e['n_runs']} | {e['n_passed']} | {100 * e['pass_fraction']:.1f} | {e['n_model_errors']} | {rf} |")
     L += ["", "## Parameter ranges", "", "![ranges](ranges.png)", ""]
     names = list(state["initial_ranges"])
-    head = "| parameter | scale | initial | " + " | ".join(f"iter {e['iteration']}" for e in hist) + " | proposed next |"
-    L += [head, "|" + "---|" * (4 + len(hist))]
+    head = "| parameter | scale | initial | " + " | ".join(f"iter {e['iteration']}" for e in hist) + " | proposed next | narrowing (initial → last sampled) |"
+    L += [head, "|" + "---|" * (5 + len(hist))]
     for n in names:
         nxt = hist[-1].get("next_ranges", {}).get(n) if hist else None
         L.append(f"| {n} | {state['scales'][n]} | {_fmt_range(state['initial_ranges'][n])} | "
-                 + " | ".join(_fmt_range(e["ranges"][n]) for e in hist) + f" | {_fmt_range(nxt) if nxt else '—'} |")
+                 + " | ".join(_fmt_range(e["ranges"][n]) for e in hist) + f" | {_fmt_range(nxt) if nxt else '—'} | "
+                 + (_narrowing(state['initial_ranges'][n], hist[-1]['ranges'][n], state['scales'][n]) if hist else '') + " |")
     if state.get("calibrated_ranges"):
         L += ["", "### Calibrated parameter space", "",
               f"In the final iteration more than {cfg.terminate:.0%} of runs sampled from these ranges satisfied the pass set definition:", ""]
         L += [f"- **{n}**: {_fmt_range(v)}" for n, v in state["calibrated_ranges"].items()]
         L += ["", "Use `calipro sample <run_dir>` to draw parameter sets from this space for downstream analysis."]
+    warn = state.get("identifiability_warnings") or {}
+    L += ["", "## Identifiability (parameter correlations among passing runs)", ""]
+    if warn:
+        L += ["**Warning:** these parameter pairs were strongly correlated (|Spearman rho| ≥ "
+              f"{cfg.correlation_warning}) among passing runs in at least one iteration:", ""]
+        L += [f"- **{w['a']} ~ {w['b']}**: rho = {w['rho']} (iteration {w['iteration']})" for w in warn.values()]
+        L += ["", state.get("identifiability_advice", "")]
+    else:
+        L.append(f"No parameter pair exceeded |rho| = {cfg.correlation_warning} among passing runs.")
+    cov_p = run_dir / "coverage" / "coverage.json"
+    if cov_p.exists():
+        cov = json.loads(cov_p.read_text())
+        L += ["", "## Coverage check", "",
+              f"{cov['n_simulated']} parameter sets sampled over the **initial** ranges; {cov['n_passing']} satisfied the "
+              f"final pass set definition (iteration {cov['rules_iteration']} rules).", "", f"**{cov['interpretation']}**", "",
+              "| parameter | box | passing sets span | passing sets outside box |", "|---|---|---|---|"]
+        for n, v in cov["per_parameter"].items():
+            span = _fmt_range([v['passing_min'], v['passing_max']]) if v['passing_min'] is not None else "—"
+            out_f = f"{v['fraction_of_passing_outside_box']:.0%}" if v['fraction_of_passing_outside_box'] is not None else "—"
+            L.append(f"| {n} | {_fmt_range(v['box'])} | {span} | {out_f} |")
+    else:
+        L += ["", "_Coverage check not run. Run `calipro coverage <run_dir>` to measure how much of the acceptable "
+              "parameter space the calibrated box contains (recommended when parameters are correlated)._"]
     L += ["", "## Pass set definition per iteration", ""]
     for e in hist:
         L.append(f"- iteration {e['iteration']}: " + "; ".join(e["active_rules"]))

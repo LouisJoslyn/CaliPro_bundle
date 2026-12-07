@@ -98,7 +98,7 @@ def run_batch(spec: ModelSpec, evals: pd.DataFrame, iter_dir: Path, iteration: i
     if code != 0 or not outputs_file.exists():
         err = f"model command failed (exit {code}): {msg}" if code != 0 else f"model did not write {outputs_file}"
         return {i: EvalResult(i, None, err) for i in ids}
-    out = to_wide(pd.read_csv(outputs_file), ["eval_id"])
+    out = to_wide(pd.read_csv(outputs_file, sep=None, engine="python"), ["eval_id"])
     if "eval_id" not in out.columns:
         err = "batch outputs file needs an 'eval_id' column"
         return {i: EvalResult(i, None, err) for i in ids}
@@ -128,7 +128,7 @@ def run_per_run(spec: ModelSpec, evals: pd.DataFrame, iter_dir: Path, iteration:
         if not of.exists():
             return EvalResult(eid, None, f"model did not write {of}")
         try:
-            return EvalResult(eid, to_wide(pd.read_csv(of), []))
+            return EvalResult(eid, to_wide(pd.read_csv(of, sep=None, engine="python"), []))
         except Exception as exc:
             return EvalResult(eid, None, f"could not read output: {exc}")
 

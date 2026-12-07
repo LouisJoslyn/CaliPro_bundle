@@ -63,7 +63,8 @@ def test_ads_keeps_region_where_pass_beats_fail():
 
 def test_refine_range_clips_and_handles_few_passes():
     r = density.refine_range(np.array([0.5, 0.52]), np.linspace(0, 1, 50), (0.0, 1.0), min_pass_for_density=5)
-    assert (r.low, r.high) == (0.5, 0.52) and "min/max" in r.note
+    # few passes: padded span (>= half the current width) centred on the passes, not their min/max
+    assert r.low == pytest.approx(0.26) and r.high == pytest.approx(0.76) and "padded" in r.note
     r = density.refine_range(np.random.default_rng(0).uniform(0.9, 1.0, 100), np.array([]), (0.0, 1.0))
     assert r.high <= 1.0
 
@@ -120,3 +121,48 @@ def test_config_errors_are_actionable(tmp_path):
     bad["parameters"][0]["scale"] = "log"
     with pytest.raises(ConfigError, match="min > 0"):
         parse(bad, tmp_path)
+
+
+def test_shrink_cap_limits_one_iteration():
+    vals = np.random.default_rng(8).normal(0.5, 0.001, 300)
+    r = density.refine_range(vals, np.array([]), (0.0, 1.0), min_width_fraction=0.25)
+    assert r.high - r.low == pytest.approx(0.25) and r.low < 0.5 < r.high
+    r = density.refine_range(np.random.default_rng(9).normal(0.99, 0.001, 300), np.array([]), (0.0, 1.0))
+    assert r.high <= 1.0 and r.high - r.low == pytest.approx(0.25)  # shifted inside bounds, not shrunk
+
+
+def test_blank_bounds_are_unbounded(tmp_path):
+    f = tmp_path / "d.csv"
+    f.write_text("time,min,max\n0,,1\n1,5,\n")
+    rule = {"name": "r", "type": "range", "output": "y", "data": str(f)}
+    df = pd.DataFrame({"time": [0.0, 1.0], "y": [-100.0, 1e9]})
+    assert check_range(df, rule)[0]
+    df["y"] = [2.0, 1e9]
+    assert not check_range(df, rule)[0]
+
+
+def test_tab_separated_data(tmp_path):
+    f = tmp_path / "d.tsv"
+    f.write_text("time\tmin\tmax\n0\t1\t2\n")
+    rule = {"name": "r", "type": "range", "output": "y", "data": str(f)}
+    assert check_range(pd.DataFrame({"time": [0.0, 1.0], "y": [1.5, 1.5]}), rule)[0]
+
+
+def test_check_inputs_reports_missing_data():
+    from calipro.passset import check_inputs
+    probs = check_inputs([{"name": "r", "type": "range", "output": "y", "data": "/nonexistent/x.csv"}])
+    assert probs and "r" in probs[0]
+
+
+def test_pass_correlations_flag_ridges():
+    from calipro.engine import pass_correlations
+    rng = np.random.default_rng(10)
+    a = 10 ** rng.uniform(-6, -4, 400)
+    b = 1e-10 / a * 10 ** rng.normal(0, 0.05, 400)   # a*b ~ const: a ridge
+    cfg = parse({"parameters": [{"name": "a", "min": 1e-6, "max": 1e-4, "scale": "log"},
+                                {"name": "b", "min": 1e-6, "max": 1e-3, "scale": "log"}],
+                 "model": {"command": "x"},
+                 "pass_set": {"rules": [{"type": "threshold", "output": "y", "op": "<", "value": 1, "time": 1}]}}, Path("."))
+    runs = pd.DataFrame({"a": a, "b": b, "passed": True})
+    pairs = pass_correlations(cfg, runs)
+    assert pairs[0]["rho"] < -0.9

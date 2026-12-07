@@ -58,7 +58,7 @@ estimation and by working from a binary pass set definition. The paper and
 | [`AGENTS.md`](AGENTS.md) | entry point for any coding agent |
 | [`skills/calipro/`](skills/calipro/SKILL.md) | Agent Skill: the step-by-step procedure, pass set interview, model adapters, interpretation, troubleshooting |
 | `calipro` (Python package) | the engine: LHS, KDE/HDR/ADS (ports of the original MATLAB), pass set rules, model runner, reports |
-| `calipro` CLI | `init · template · validate --smoke · run · status · report · sample · passing · cite` |
+| `calipro` CLI | `init · template · validate --smoke · run · status · report · coverage · sample · passing · cite` |
 | `calipro-mcp` | MCP server exposing the same functions as tools to any MCP client |
 | `.claude-plugin/`, `.mcp.json`, `gemini-extension.json` | one-step install for Claude Code and Gemini CLI |
 | [`docs/integrations.md`](docs/integrations.md) | setup for Claude, OpenAI (Codex, Agents SDK), Gemini, Cursor/VS Code, others |

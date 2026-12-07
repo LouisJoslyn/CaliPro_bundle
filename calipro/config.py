@@ -59,6 +59,8 @@ class Config:
     terminate: float = 0.90
     max_iterations: int = 10
     min_pass_for_density: int = 5
+    min_width_fraction: float = 0.25
+    correlation_warning: float = 0.7
     clip_to_bounds: bool = True
     output_dir: Path = Path("calipro_runs")
     base_dir: Path = Path(".")
@@ -189,6 +191,8 @@ def parse(data: dict, base_dir: Path) -> Config:
         terminate=float(c.get("terminate", 0.90)),
         max_iterations=int(c.get("max_iterations", 10)),
         min_pass_for_density=int(c.get("min_pass_for_density", 5)),
+        min_width_fraction=float(c.get("min_width_fraction", 0.25)),
+        correlation_warning=float(c.get("correlation_warning", 0.7)),
         clip_to_bounds=bool(c.get("clip_to_bounds", True)),
         output_dir=(base_dir / c.get("output_dir", f"calipro_runs/{data.get('name', 'calibration')}")).resolve(),
         base_dir=base_dir,
@@ -200,6 +204,8 @@ def parse(data: dict, base_dir: Path) -> Config:
         raise ConfigError("calibration.coverage must be between 0 and 1 (e.g. 0.85)")
     if not 0 < cfg.terminate <= 1:
         raise ConfigError("calibration.terminate must be in (0, 1] (e.g. 0.90 = stop when >90% of runs pass)")
+    if not 0 <= cfg.min_width_fraction < 1:
+        raise ConfigError("calibration.min_width_fraction must be in [0, 1) (0 disables the shrink cap)")
     if cfg.n_samples < 2:
         raise ConfigError("sampling.n_samples must be >= 2")
     if cfg.replicates < 1 or not 0 < cfg.replicate_pass_fraction <= 1:

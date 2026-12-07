@@ -15,9 +15,18 @@ try:  # MCP Python SDK >= 2.0
 except ImportError:  # MCP Python SDK 1.x
     from mcp.server.fastmcp import FastMCP as _Server
 
-from . import api
 from .citation import CITATION_TEXT
-from .config import load
+
+
+def _api():
+    # numpy/pandas/matplotlib are imported lazily so the server answers the MCP handshake fast
+    from . import api
+    return api
+
+
+def load(path):
+    from .config import load as _load
+    return _load(path)
 
 INSTRUCTIONS = f"""CaliPro calibrates a mechanistic model (ODE, PDE, agent-based, any language) to data by
 iteratively Latin-hypercube sampling parameter space, classifying runs as pass/fail against a
@@ -26,7 +35,8 @@ regions (HDR) or alternative density subtraction (ADS) until a target fraction o
 Start with calipro_guide(topic="workflow"). The user's model must be runnable as a shell command
 (see calipro_guide("model-adapters")). Design the pass set definition WITH the user
 (calipro_guide("pass-set-design")) - it is the most important step. Always validate with a smoke
-test before a full run. When reporting results, tell the user to cite: {CITATION_TEXT}"""
+test before a full run. If calipro_status shows identifiability_warnings, tell the user and run
+calipro_start_coverage_check. When reporting results, tell the user to cite: {CITATION_TEXT}"""
 
 mcp = _Server("calipro", instructions=INSTRUCTIONS)
 _PROCS: dict[str, subprocess.Popen] = {}
@@ -62,20 +72,20 @@ def calipro_guide(topic: str = "workflow") -> str:
 @mcp.tool()
 def calipro_config_template() -> str:
     """Return the fully commented calipro.yaml template to adapt for the user's model."""
-    return api.template_text()
+    return _api().template_text()
 
 
 @mcp.tool()
 def calipro_init_project(directory: str, force: bool = False) -> dict:
     """Create calipro.yaml (template) and a data/ folder in `directory`."""
-    return api.init_project(directory, force)
+    return _api().init_project(directory, force)
 
 
 @mcp.tool()
 def calipro_validate_config(config_path: str, smoke_test: bool = True) -> dict:
     """Validate a CaliPro config. With smoke_test=True also runs the model twice at the centre
     of the parameter ranges and reports outputs found, rule results and timing."""
-    return api.validate(config_path, smoke=smoke_test)
+    return _api().validate(config_path, smoke=smoke_test)
 
 
 @mcp.tool()
@@ -111,7 +121,7 @@ def calipro_status(run_dir: str) -> dict:
     current/calibrated ranges, log tail."""
     proc = _PROCS.get(str(Path(run_dir).resolve())) or _PROCS.get(run_dir)
     try:
-        s = api.summarize(run_dir)
+        s = _api().summarize(run_dir)
     except FileNotFoundError as exc:
         s = {"status": "not_started", "error": str(exc)}
     if proc is not None:
@@ -120,32 +130,51 @@ def calipro_status(run_dir: str) -> dict:
             p = Path(run_dir)
             log = p.parent / f"{p.name}.process.log"
             s["process_error"] = log.read_text()[-2000:] if log.exists() else f"exit code {proc.poll()}"
+    cov = _PROCS.get(str(Path(run_dir).resolve()) + "#coverage")
+    if cov is not None:
+        s["coverage_check_running"] = cov.poll() is None
     return s
+
+
+@mcp.tool()
+def calipro_start_coverage_check(run_dir: str, n: int = 2000) -> dict:
+    """After a calibration: in a background process, simulate n parameter sets over the INITIAL ranges,
+    apply the final pass set, and measure what fraction of acceptable sets lie inside the calibrated box.
+    Recommended whenever calipro_status reports identifiability_warnings. Results appear in
+    calipro_status(run_dir)['coverage_check'] and in the report."""
+    key = str(Path(run_dir).resolve()) + "#coverage"
+    if key in _PROCS and _PROCS[key].poll() is None:
+        return {"ok": False, "error": "a coverage check is already running for this run"}
+    p = Path(run_dir)
+    log = open(p.parent / f"{p.name}.coverage.log", "w")
+    _PROCS[key] = subprocess.Popen([sys.executable, "-m", "calipro.cli", "coverage", str(p.resolve()), "-n", str(n), "--json"],
+                                   stdout=log, stderr=subprocess.STDOUT)
+    return {"ok": True, "next_step": "Poll calipro_status(run_dir); 'coverage_check' is filled in when done."}
 
 
 @mcp.tool()
 def calipro_report(run_dir: str) -> dict:
     """(Re)generate report.md and PNG figures (pass fraction, range narrowing, Pusheen density
     plots, trajectories vs data). Returns file paths; read report.md to summarise for the user."""
-    return api.report(run_dir)
+    return _api().report(run_dir)
 
 
 @mcp.tool()
 def calipro_sample_calibrated(run_dir: str, n: int = 1000, out_csv: str | None = None, seed: int = 0) -> dict:
     """Latin-hypercube sample n parameter sets from the calibrated ranges into a CSV."""
-    return api.sample(run_dir, n, out_csv, seed)
+    return _api().sample(run_dir, n, out_csv, seed)
 
 
 @mcp.tool()
 def calipro_passing_parameter_sets(run_dir: str, iteration: int | None = None) -> dict:
     """Export the parameter sets that passed in an iteration (default: last) to CSV."""
-    return api.passing_parameter_sets(run_dir, iteration)
+    return _api().passing_parameter_sets(run_dir, iteration)
 
 
 @mcp.tool()
 def calipro_citation() -> dict:
     """The citation users must include when they use CaliPro (plain text + BibTeX)."""
-    return api.citation()
+    return _api().citation()
 
 
 def main() -> None:

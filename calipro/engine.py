@@ -24,9 +24,11 @@ import pandas as pd
 import yaml
 
 from . import __version__
-from .config import Config
+import dataclasses
+
+from .config import Config, ConfigError
 from .density import refine_range
-from .passset import describe_rules, evaluate
+from .passset import check_inputs, describe_rules, evaluate
 from .runner import run_model
 from .sampling import lhs
 
@@ -93,6 +95,47 @@ def evaluate_iteration(cfg: Config, evals: pd.DataFrame, results: dict, iteratio
     return ev, runs.reset_index(), outputs
 
 
+def pass_correlations(cfg: Config, runs: pd.DataFrame, min_pass: int = 10) -> list[dict]:
+    """Spearman correlations between parameters among passing runs (log10 space for log params).
+
+    Strong correlations mean the data constrain a *combination* of parameters (a ridge);
+    CaliPro's per-parameter boxes can then cut off acceptable parameter sets.
+    """
+    pv = runs[runs["passed"]]
+    if len(pv) < min_pass or len(cfg.parameters) < 2:
+        return []
+    X = pd.DataFrame({p.name: np.log10(pv[p.name]) if p.scale == "log" else pv[p.name] for p in cfg.parameters})
+    C = X.corr(method="spearman")
+    names = list(C.columns)
+    pairs = []
+    for i in range(len(names)):
+        for j in range(i + 1, len(names)):
+            rho = C.iloc[i, j]
+            if np.isfinite(rho):
+                pairs.append({"a": names[i], "b": names[j], "rho": round(float(rho), 3)})
+    return sorted(pairs, key=lambda d: -abs(d["rho"]))
+
+
+def _update_identifiability(state: dict, k: int, pairs: list[dict], threshold: float) -> list[dict]:
+    flagged = [p for p in pairs if abs(p["rho"]) >= threshold]
+    warn = state.setdefault("identifiability_warnings", {})
+    for p in flagged:
+        key = f"{p['a']}~{p['b']}"
+        if key not in warn or abs(p["rho"]) > abs(warn[key]["rho"]):
+            warn[key] = {"a": p["a"], "b": p["b"], "rho": p["rho"], "iteration": k}
+    return flagged
+
+
+IDENTIFIABILITY_ADVICE = (
+    "Strongly correlated parameters among passing runs mean the data constrain a combination of them "
+    "(a ridge), not each one separately. CaliPro narrows each parameter independently, so the final box "
+    "is a slice of that ridge and acceptable parameter sets (possibly including the true values) can lie "
+    "outside it. Report the correlation to the user, run `calipro coverage <run_dir>` to measure how much "
+    "of the acceptable region the box misses, and consider fixing one parameter of each pair from the "
+    "literature or reparameterising (e.g. calibrate the product)."
+)
+
+
 def _load_state(out: Path) -> dict | None:
     p = out / "state.json"
     return json.loads(p.read_text()) if p.exists() else None
@@ -106,6 +149,9 @@ def run_calibration(
     progress: Callable[[str], None] = print,
     make_report: bool = True,
 ) -> dict:
+    problems = check_inputs(cfg.rules)
+    if problems:
+        raise ConfigError("pass set inputs are invalid (fix before running): " + "; ".join(problems))
     out = cfg.output_dir
     state = _load_state(out) if out.exists() else None
     if state and not resume:
@@ -173,6 +219,11 @@ def run_calibration(
             "n_model_errors": n_err, "rule_failures": rule_fail,
             "active_rules": describe_rules(cfg.rules, k), "seconds": round(time.time() - t0, 2),
         }
+        pairs = pass_correlations(cfg, runs)
+        entry["pass_correlations"] = pairs[:10]
+        for p in _update_identifiability(state, k, pairs, cfg.correlation_warning):
+            log(f"iteration {k}: WARNING {p['a']} and {p['b']} are strongly correlated among passing runs "
+                f"(Spearman rho = {p['rho']}); the data may only constrain a combination of them")
         log(f"iteration {k}: {n_pass}/{len(runs)} runs passed ({frac:.1%}); model errors: {n_err}; "
             f"rule failures: {rule_fail}")
         if n_err:
@@ -195,7 +246,8 @@ def run_calibration(
             for p in cfg.parameters:
                 rr = refine_range(pv[p.name].to_numpy(), fv[p.name].to_numpy(), ranges[p.name],
                                   method=cfg.method, coverage=cfg.coverage, log_scale=p.scale == "log",
-                                  clip_to_bounds=cfg.clip_to_bounds, min_pass_for_density=cfg.min_pass_for_density)
+                                  clip_to_bounds=cfg.clip_to_bounds, min_pass_for_density=cfg.min_pass_for_density,
+                                  min_width_fraction=cfg.min_width_fraction)
                 new_ranges[p.name] = [rr.low, rr.high]
                 details[p.name] = rr.__dict__
                 if rr.note:
@@ -219,8 +271,12 @@ def run_calibration(
             state["calibrated_ranges"] = last["ranges"] if stop[0] == "converged" else None
             state["last_sampled_ranges"] = last["ranges"]
             state["proposed_next_ranges"] = last.get("next_ranges")
+            if state.get("identifiability_warnings"):
+                state["identifiability_advice"] = IDENTIFIABILITY_ADVICE
             _json(out / "state.json", state)
             log(f"STOP ({stop[0]}): {stop[1]}")
+            if state.get("identifiability_warnings"):
+                log("NOTE: " + IDENTIFIABILITY_ADVICE)
             break
         _json(out / "state.json", state)
         k += 1
@@ -276,3 +332,62 @@ def smoke_test(cfg: Config, n: int = 2, progress: Callable[[str], None] = print)
     _json(out / "smoke.json", report)
     progress(json.dumps(report, indent=2))
     return report
+
+
+def coverage_check(run_dir: str | Path, n: int = 2000, seed: int | None = None,
+                   progress: Callable[[str], None] = print) -> dict:
+    """Does the calibrated box contain the acceptable parameter space?
+
+    Samples ``n`` parameter sets by LHS over the INITIAL ranges, runs the model, applies the
+    pass set definition of the final iteration, and reports how many passing sets fall
+    inside the calibrated (or last sampled) box, and how far passing sets extend beyond it.
+    """
+    from .config import load_raw, parse
+    run_dir = Path(run_dir)
+    state = json.loads((run_dir / "state.json").read_text())
+    cfg = parse(load_raw(run_dir / "config.yaml"), Path(state["base_dir"]))
+    k = state["history"][-1]["iteration"]
+    box = state.get("calibrated_ranges") or state["history"][-1]["ranges"]
+    cov_dir = run_dir / "coverage"
+    if cov_dir.exists():
+        shutil.rmtree(cov_dir)
+    cov_dir.mkdir()
+    ccfg = dataclasses.replace(cfg, n_samples=n, seed=cfg.seed if seed is None else seed)
+    ranges = {p: tuple(v) for p, v in state["initial_ranges"].items()}
+    evals = make_evals(ccfg, ranges, 10_000 + k)
+    progress(f"coverage check: running {len(evals)} simulations over the initial ranges")
+    results = run_model(cfg.model, evals, cov_dir, k)
+    ev, runs, _ = evaluate_iteration(ccfg, evals, results, k)
+    runs.to_csv(cov_dir / "runs.csv", index=False)
+    pv = runs[runs["passed"]]
+    inside = np.ones(len(pv), dtype=bool)
+    per_param = {}
+    for p in cfg.parameters:
+        lo, hi = box[p.name]
+        vals = pv[p.name].to_numpy()
+        inside &= (vals >= lo) & (vals <= hi)
+        per_param[p.name] = {
+            "box": [lo, hi],
+            "passing_min": float(vals.min()) if len(vals) else None,
+            "passing_max": float(vals.max()) if len(vals) else None,
+            "fraction_of_passing_outside_box": float(np.mean((vals < lo) | (vals > hi))) if len(vals) else None,
+        }
+    frac_inside = float(inside.mean()) if len(pv) else None
+    res = {
+        "n_simulated": int(len(runs)), "n_passing": int(len(pv)), "pass_fraction_over_initial_ranges": float(len(pv) / len(runs)),
+        "fraction_of_passing_sets_inside_box": frac_inside, "per_parameter": per_param,
+        "pass_correlations": pass_correlations(cfg, runs, min_pass=5)[:10], "rules_iteration": k,
+        "box_source": "calibrated" if state.get("calibrated_ranges") else "last sampled",
+    }
+    if len(pv) == 0:
+        res["interpretation"] = ("No passing sets were found over the initial ranges at this sample size; "
+                                 "the acceptable region is small. Increase n to estimate coverage.")
+    elif frac_inside < 0.5:
+        res["interpretation"] = (f"Only {frac_inside:.0%} of parameter sets that satisfy the final pass set lie inside "
+                                 "the calibrated box: the box is a slice of a larger acceptable region (often a ridge "
+                                 "of correlated parameters). Report the per-parameter extents, not just the box.")
+    else:
+        res["interpretation"] = f"{frac_inside:.0%} of passing parameter sets lie inside the calibrated box."
+    _json(cov_dir / "coverage.json", res)
+    progress(res["interpretation"])
+    return res

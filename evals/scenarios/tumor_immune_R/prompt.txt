@@ -1,0 +1,4 @@
+Hi, I want to use CaliPro to calibrate my tumor-immune simulator to my mouse data.
+
+Project folder: {DIR}
+Everything you need is described in README_lab_notes.md there. The simulator is stochastic and written in R. Parameters to calibrate and the ranges I consider plausible: r (tumor growth rate) 0.05-2 /day, kmax (max T cell killing rate) 0.01-5 /day, a (T cell expansion rate) 0.05-3 /day, d (T cell death rate) 0.01-1 /day. Please don't modify the simulator. When you're done, tell me the calibrated ranges and how much I should trust them.

@@ -56,6 +56,11 @@ def main(argv=None) -> int:
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--which", choices=["auto", "calibrated", "latest"], default="auto")
 
+    p = sub.add_parser("coverage", help="check how much of the acceptable parameter space the calibrated box contains")
+    p.add_argument("run_dir")
+    p.add_argument("-n", type=int, default=2000, help="simulations over the initial ranges (default 2000)")
+    p.add_argument("--seed", type=int)
+
     p = sub.add_parser("passing", help="export the parameter sets that passed in an iteration")
     p.add_argument("run_dir")
     p.add_argument("--iteration", type=int)
@@ -86,6 +91,8 @@ def main(argv=None) -> int:
             _print(api.report(a.run_dir), a.json)
         elif a.cmd == "sample":
             _print(api.sample(a.run_dir, a.n, a.out, a.seed, a.which), a.json)
+        elif a.cmd == "coverage":
+            _print(api.coverage(a.run_dir, a.n, a.seed, quiet=a.json), True)
         elif a.cmd == "passing":
             _print(api.passing_parameter_sets(a.run_dir, a.iteration), a.json)
         elif a.cmd == "template":

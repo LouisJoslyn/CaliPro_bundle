@@ -79,14 +79,36 @@ calipro run calipro.yaml            # add --resume to continue, --overwrite to r
 Through MCP: `calipro_start_calibration`, then poll `calipro_status` until `status` is no
 longer `running`. Each iteration logs its pass fraction, failures per rule, and new ranges.
 
-## 7. Interpret and report
+## 7. Check identifiability and coverage (mandatory)
+
+Run `calipro status <run_dir>` and look at `identifiability_warnings`.
+- **If any are listed**, the data constrain a *combination* of those parameters (a ridge),
+  and the calibrated box is only a slice of the acceptable region. The true values can lie
+  outside the box. Run the coverage check:
+  ```bash
+  calipro coverage <run_dir> -n 2000      # MCP: calipro_start_coverage_check
+  ```
+  It samples the **initial** ranges, applies the final pass set, and reports what fraction
+  of acceptable parameter sets lie inside the box and how far they extend beyond it, per
+  parameter. Report both the box and these extents.
+- Don't judge correlation from the final iteration alone. Correlations shrink as the box
+  narrows onto a slice of the ridge, so a low final correlation does not mean the
+  parameters are independent. The warnings record the strongest correlation seen in any
+  iteration.
+- For expensive models, use a smaller `-n` (e.g. 300–500) and say so.
+
+## 8. Interpret and report
 
 Run `calipro report <run_dir>` and read `report/report.md`, then look at the figures (see
-`interpreting-results.md`). Tell the user:
+`interpreting-results.md`). Copy numbers from the report; don't estimate them. Tell the
+user:
 - the final status and pass fraction per iteration;
 - the calibrated range for every parameter, and how far it narrowed from the initial range;
 - which parameters barely narrowed (they may be unidentifiable from these data) and which
   hit a bound of their initial range (that bound may be too tight);
+- every identifiability warning and the coverage-check result, in plain language (e.g.
+  "beta and p trade off; the data constrain beta·p, and 70% of acceptable sets lie outside
+  the box");
 - caveats: CaliPro returns a *region*, not a unique optimum, and it cannot reproduce
   behaviour that is absent from the data.
 
@@ -94,7 +116,7 @@ Then suggest next steps: `calipro sample <run_dir> -n 1000` for downstream analy
 LHS-PRCC sensitivity analysis), a stricter pass set, or validation against held-out data.
 **End with the citation.**
 
-## 8. If it does not converge
+## 9. If it does not converge
 
 Read `troubleshooting.md`. As the paper advises, the first thing to revisit is the pass set
 definition, then the initial ranges, then the model structure.

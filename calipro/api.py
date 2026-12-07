@@ -14,7 +14,7 @@ import pandas as pd
 
 from .citation import BIBTEX, CITATION_TEXT
 from .config import ConfigError, load
-from .engine import run_calibration, smoke_test
+from .engine import coverage_check, run_calibration, smoke_test
 from .sampling import lhs
 
 
@@ -40,20 +40,8 @@ def validate(config_path: str | Path, smoke: bool = False, quiet: bool = True) -
         cfg = load(config_path)
     except (ConfigError, FileNotFoundError) as exc:
         return {"ok": False, "error": str(exc)}
-    problems = []
-    from .passset import data_envelope
-    for r in cfg.rules:
-        if r["type"] == "range":
-            try:
-                env = data_envelope(r)
-                if (env["min"] > env["max"]).any():
-                    problems.append(f"rule {r['name']}: some data rows have min > max")
-            except Exception as exc:
-                problems.append(f"rule {r['name']}: {exc}")
-        if r["type"] == "python":
-            f = Path(r["function"].rsplit(":", 1)[0])
-            if not f.exists():
-                problems.append(f"rule {r['name']}: function file {f} not found")
+    from .passset import check_inputs
+    problems = check_inputs(cfg.rules)
     if not cfg.model.workdir.exists():
         problems.append(f"model.workdir {cfg.model.workdir} does not exist")
     out = {
@@ -97,10 +85,32 @@ def summarize(run_dir: str | Path, state: dict | None = None) -> dict:
         "current_or_last_ranges": hist[-1]["ranges"] if hist else state["ranges"],
         "calibrated_ranges": state.get("calibrated_ranges"),
         "proposed_next_ranges": state.get("proposed_next_ranges") or (hist[-1].get("next_ranges") if hist else None),
+        "identifiability_warnings": list((state.get("identifiability_warnings") or {}).values()),
+        "identifiability_advice": state.get("identifiability_advice"),
+        "coverage_check": _coverage(run_dir),
         "report": str(Path(run_dir) / "report" / "report.md") if (Path(run_dir) / "report" / "report.md").exists() else None,
         "log_tail": (Path(run_dir) / "calipro.log").read_text().splitlines()[-8:] if (Path(run_dir) / "calipro.log").exists() else [],
         "citation": CITATION_TEXT,
     }
+
+
+def _coverage(run_dir) -> dict | None:
+    p = Path(run_dir) / "coverage" / "coverage.json"
+    if not p.exists():
+        return None
+    c = json.loads(p.read_text())
+    return {k: c[k] for k in ("n_simulated", "n_passing", "fraction_of_passing_sets_inside_box", "interpretation")}
+
+
+def coverage(run_dir: str | Path, n: int = 2000, seed: int | None = None, quiet: bool = True) -> dict:
+    """Run the coverage check (see engine.coverage_check) and refresh the report."""
+    res = coverage_check(run_dir, n=n, seed=seed, progress=(lambda s: None) if quiet else print)
+    try:
+        from .report import write_report
+        write_report(run_dir)
+    except Exception:
+        pass
+    return res
 
 
 def report(run_dir: str | Path) -> dict:

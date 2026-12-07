@@ -165,10 +165,17 @@ def refine_range(
     log_scale: bool = False,
     clip_to_bounds: bool = True,
     min_pass_for_density: int = 5,
+    min_width_fraction: float = 0.25,
 ) -> RangeResult:
     """Compute the next sampling range for one parameter.
 
     Densities are estimated in log10 space when ``log_scale`` is True.
+
+    Safeguards (not in the 2020 MATLAB code; see method.md):
+    * with fewer than ``min_pass_for_density`` passing runs, the new range is the passing
+      values' span doubled, and at least half the current width, centred on the passes;
+    * a range never shrinks below ``min_width_fraction`` of its current width in one
+      iteration, so a single noisy iteration cannot throw away most of the space.
     """
     tf = np.log10 if log_scale else (lambda v: np.asarray(v, dtype=float))
     inv = (lambda v: 10.0 ** v) if log_scale else (lambda v: v)
@@ -185,9 +192,12 @@ def refine_range(
 
     degenerate = p.size < min_pass_for_density or np.ptp(p) == 0
     if degenerate:
-        lo, hi = float(p.min()), float(p.max())
+        mid = 0.5 * (float(p.min()) + float(p.max()))
+        half = 0.5 * max(2.0 * float(np.ptp(p)), 0.5 * (cur_hi - cur_lo))
+        lo, hi = mid - half, mid + half
         note = (f"only {p.size} passing run(s) (< min_pass_for_density={min_pass_for_density}) "
-                "or zero spread; used min/max of passing values instead of density")
+                "or zero spread; used a padded span of the passing values instead of a density "
+                "(consider more samples or a more lenient pass set)")
     elif method == "ads":
         lo, hi, grid, dpass, dfail, dsub = ads_interval(p, f)
         res.grid_pass, res.density_pass = grid.tolist(), dpass.tolist()
@@ -213,11 +223,18 @@ def refine_range(
         if (clipped_lo, clipped_hi) != (lo, hi):
             note = (note + "; " if note else "") + "clipped to current bounds"
         lo, hi = clipped_lo, clipped_hi
-    if not hi > lo:  # guard against a zero-width range
-        width = 0.01 * (cur_hi - cur_lo)
+    min_w = max(min_width_fraction, 0.0) * (cur_hi - cur_lo)
+    if hi - lo < min_w or not hi > lo:  # cap how much one iteration may shrink a range
         mid = 0.5 * (lo + hi)
-        lo, hi = max(mid - width, cur_lo), min(mid + width, cur_hi)
-        note = (note + "; " if note else "") + "zero-width range widened to 2% of current width"
+        lo, hi = mid - 0.5 * min_w, mid + 0.5 * min_w
+        if clip_to_bounds:  # shift (not shrink) back inside the current bounds
+            if lo < cur_lo:
+                lo, hi = cur_lo, cur_lo + min_w
+            if hi > cur_hi:
+                lo, hi = cur_hi - min_w, cur_hi
+        if not hi > lo:
+            lo, hi = cur_lo, cur_hi
+        note = (note + "; " if note else "") + f"shrink capped at min_width_fraction={min_width_fraction}"
 
     res.low, res.high, res.note = float(inv(lo)), float(inv(hi)), note
     return res

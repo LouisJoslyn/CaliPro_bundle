@@ -38,14 +38,17 @@ def rule_at_iteration(rule: dict, iteration: int) -> dict:
 
 @lru_cache(maxsize=64)
 def _load_data_csv(path: str, output: str | None) -> pd.DataFrame:
-    df = pd.read_csv(path)
+    df = pd.read_csv(path, sep=None, engine="python")  # comma, tab or semicolon
     df.columns = [c.strip().lower() for c in df.columns]
     if "output" in df.columns and output is not None:
         df = df[df["output"].astype(str) == str(output)]
     if "time" not in df.columns:
         raise ValueError(f"{path}: data CSV needs a 'time' column")
     if {"min", "max"} <= set(df.columns):
-        out = df[["time", "min", "max"]]
+        out = df[["time", "min", "max"]].copy()
+        # blank / NaN bounds mean "unbounded" (e.g. min blank for values below a detection limit)
+        out["min"] = pd.to_numeric(out["min"], errors="coerce")
+        out["max"] = pd.to_numeric(out["max"], errors="coerce")
     elif "value" in df.columns:  # raw observations -> min/max envelope per timepoint
         out = df.groupby("time")["value"].agg(["min", "max"]).reset_index()
     else:
@@ -86,6 +89,29 @@ def _series(df: pd.DataFrame, output: str):
     return t[order], y[order]
 
 
+def window(env: pd.DataFrame, rule: dict):
+    """Pass window per data time; NaN data bounds become -inf / +inf (unbounded)."""
+    lo = env["min"].to_numpy(float) * float(rule.get("lower_factor", 1.0)) - float(rule.get("lower_offset", 0.0))
+    hi = env["max"].to_numpy(float) * float(rule.get("upper_factor", 1.0)) + float(rule.get("upper_offset", 0.0))
+    return np.where(np.isnan(lo), -np.inf, lo), np.where(np.isnan(hi), np.inf, hi)
+
+
+def check_inputs(rules: list[dict]) -> list[str]:
+    """Static checks run before any simulation: data files readable, functions importable."""
+    problems = []
+    for r in rules:
+        try:
+            if r["type"] == "range":
+                env = data_envelope(r)
+                if (env["min"] > env["max"]).any():
+                    problems.append(f"rule {r['name']}: some data rows have min > max")
+            elif r["type"] == "python":
+                _load_function(r["function"])
+        except Exception as exc:
+            problems.append(f"rule {r['name']}: {exc}")
+    return problems
+
+
 def check_range(df: pd.DataFrame, rule: dict) -> tuple[bool, str]:
     env = data_envelope(rule)
     t, y = _series(df, rule["output"])
@@ -93,8 +119,7 @@ def check_range(df: pd.DataFrame, rule: dict) -> tuple[bool, str]:
     if times.min() < t.min() - 1e-9 or times.max() > t.max() + 1e-9:
         return False, f"data times {times.min()}..{times.max()} outside model output times {t.min()}..{t.max()}"
     ym = np.interp(times, t, y)
-    lo = env["min"].to_numpy(float) * float(rule.get("lower_factor", 1.0)) - float(rule.get("lower_offset", 0.0))
-    hi = env["max"].to_numpy(float) * float(rule.get("upper_factor", 1.0)) + float(rule.get("upper_offset", 0.0))
+    lo, hi = window(env, rule)
     inside = (ym >= lo) & (ym <= hi) & np.isfinite(ym)
     frac_needed = float(rule.get("min_fraction_timepoints", 1.0))
     frac = inside.mean()
@@ -164,9 +189,10 @@ def describe_rules(rules: list[dict], iteration: int) -> list[str]:
     for raw in rules:
         r = rule_at_iteration(raw, iteration)
         if r["type"] == "range":
+            lo = f"min x {r.get('lower_factor', 1.0)}" + (f" - {r['lower_offset']}" if r.get("lower_offset") else "")
+            hi = f"max x {r.get('upper_factor', 1.0)}" + (f" + {r['upper_offset']}" if r.get("upper_offset") else "")
             lines.append(
-                f"{r['name']}: {r['output']} within [min x {r.get('lower_factor', 1.0)}, "
-                f"max x {r.get('upper_factor', 1.0)}] of data"
+                f"{r['name']}: {r['output']} within [{lo}, {hi}] of data"
                 + (f" at >= {r['min_fraction_timepoints']:.0%} of timepoints" if r.get("min_fraction_timepoints", 1.0) < 1 else "")
             )
         elif r["type"] == "threshold":

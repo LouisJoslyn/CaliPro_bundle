@@ -33,11 +33,33 @@ Run `calipro report <run_dir>` (or the MCP tool `calipro_report`) and read
 - **trajectories_iter_NNN.png**: simulated outputs (pass in blue, fail in orange) against
   the data min–max bars and the pass window (dotted), for the first and last iterations.
 
+## Identifiability warnings and the coverage check
+
+CaliPro narrows each parameter **independently**. When two parameters trade off (e.g. an
+infection rate and a production rate whose product sets the growth rate), passing runs lie
+along a diagonal ridge. CaliPro then shrinks onto one segment of that ridge, and the final
+box can exclude acceptable values, including the true ones. CaliPro now detects this:
+
+- `identifiability_warnings` (in `state.json`, `calipro status`, and the report) lists
+  parameter pairs whose Spearman correlation among passing runs reached |rho| ≥ 0.7 in any
+  iteration. The strongest correlation usually appears in the early iterations; by the
+  end it fades because the box has cut through the ridge.
+- `calipro coverage <run_dir>` measures the consequence directly: what fraction of
+  parameter sets that satisfy the final pass set lie inside the box, and their full span
+  per parameter.
+
+How to report it: "The data constrain the combination of A and B, not each separately.
+The box is one representative slice. Acceptable values of A range from … to … (coverage
+check)." Suggest fixing one parameter of the pair from independent data, reparameterising,
+or collecting data that separates them.
+
 ## Numbers to report
 
 From `state.json` / `calipro status`:
 - `pass_fraction_by_iteration`
-- the initial range → calibrated range for each parameter, with the fold-reduction in width
+- the initial range → calibrated range for each parameter, with the narrowing column of the
+  report (fraction of initial width, or decades for log-scale parameters). Copy it; don't
+  estimate it
 - `rule_failures` per iteration: which criterion was hardest to satisfy
 
 ## What the calibrated space is (and is not)
