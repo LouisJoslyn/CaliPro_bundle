@@ -36,7 +36,8 @@ Start with calipro_guide(topic="workflow"). The user's model must be runnable as
 (see calipro_guide("model-adapters")). Design the pass set definition WITH the user
 (calipro_guide("pass-set-design")) - it is the most important step. Always validate with a smoke
 test before a full run. If calipro_status shows identifiability_warnings, tell the user and run
-calipro_start_coverage_check. When reporting results, tell the user to cite: {CITATION_TEXT}"""
+calipro_start_coverage_check. Before reporting final ranges, run calipro_start_stability_check
+(re-runs with other seeds) and tell the user if the boxes are not reproducible. When reporting results, tell the user to cite: {CITATION_TEXT}"""
 
 mcp = _Server("calipro", instructions=INSTRUCTIONS)
 _PROCS: dict[str, subprocess.Popen] = {}
@@ -133,7 +134,28 @@ def calipro_status(run_dir: str) -> dict:
     cov = _PROCS.get(str(Path(run_dir).resolve()) + "#coverage")
     if cov is not None:
         s["coverage_check_running"] = cov.poll() is None
+    stab = _PROCS.get(str(Path(run_dir).resolve()) + "#stability")
+    if stab is not None:
+        s["stability_check_running"] = stab.poll() is None
     return s
+
+
+@mcp.tool()
+def calipro_start_stability_check(run_dir: str, repeats: int = 3, min_overlap: float = 0.5) -> dict:
+    """After a calibration finishes: in a background process, re-run the whole calibration `repeats` times
+    with different random seeds and compare the final boxes per parameter. Costs `repeats` x the original
+    run time. Tells you whether the calibrated box is reproducible or depends on the seed. Results appear in
+    calipro_status(run_dir)['stability_check'] (with the envelope across repeats) and in the report."""
+    key = str(Path(run_dir).resolve()) + "#stability"
+    if key in _PROCS and _PROCS[key].poll() is None:
+        return {"ok": False, "error": "a stability check is already running for this run"}
+    p = Path(run_dir)
+    log = open(p.parent / f"{p.name}.stability.log", "w")
+    _PROCS[key] = subprocess.Popen([sys.executable, "-m", "calipro.cli", "stability", str(p.resolve()),
+                                    "--repeats", str(repeats), "--min-overlap", str(min_overlap), "--json"],
+                                   stdout=log, stderr=subprocess.STDOUT)
+    return {"ok": True, "next_step": "Poll calipro_status(run_dir); 'stability_check' is filled in when done. "
+            f"Progress log: {p.parent / (p.name + '.stability.log')}"}
 
 
 @mcp.tool()

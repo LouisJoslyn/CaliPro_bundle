@@ -61,6 +61,12 @@ def main(argv=None) -> int:
     p.add_argument("-n", type=int, default=2000, help="simulations over the initial ranges (default 2000)")
     p.add_argument("--seed", type=int)
 
+    p = sub.add_parser("stability", help="re-run the calibration with other seeds and check the boxes agree")
+    p.add_argument("run_dir")
+    p.add_argument("--repeats", type=int, default=3, help="extra calibrations with different seeds (default 3)")
+    p.add_argument("--min-overlap", type=float, default=0.5, help="overlap below which a parameter is unstable")
+    p.add_argument("--fresh", action="store_true", help="discard earlier repeats instead of reusing them")
+
     p = sub.add_parser("passing", help="export the parameter sets that passed in an iteration")
     p.add_argument("run_dir")
     p.add_argument("--iteration", type=int)
@@ -93,6 +99,10 @@ def main(argv=None) -> int:
             _print(api.sample(a.run_dir, a.n, a.out, a.seed, a.which), a.json)
         elif a.cmd == "coverage":
             _print(api.coverage(a.run_dir, a.n, a.seed, quiet=a.json), True)
+        elif a.cmd == "stability":
+            res = api.stability(a.run_dir, a.repeats, a.min_overlap, a.fresh, quiet=a.json)
+            _print(res, True)
+            return 0 if res["stable"] else 3
         elif a.cmd == "passing":
             _print(api.passing_parameter_sets(a.run_dir, a.iteration), a.json)
         elif a.cmd == "template":

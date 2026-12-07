@@ -97,6 +97,21 @@ Run `calipro status <run_dir>` and look at `identifiability_warnings`.
   iteration.
 - For expensive models, use a smaller `-n` (e.g. 300–500) and say so.
 
+### Check that the box is reproducible
+
+Run the whole calibration again with different random seeds and compare the boxes:
+```bash
+calipro stability <run_dir> --repeats 3      # MCP: calipro_start_stability_check
+```
+It costs `repeats` × the original run time, so tell the user the estimate first (for
+very expensive models, `--repeats 1` still catches gross instability). Read
+`stability_check` in `calipro status`:
+- `stable: true`: every parameter's boxes overlap by at least 50% across seeds.
+- `stable: false`: the box depends on the seed. Don't report one repeat's box as "the"
+  calibrated range. Report the `envelope` (union across repeats), name the unstable
+  parameters, and see troubleshooting.md. Instability almost always goes with an
+  identifiability warning.
+
 ## 8. Interpret and report
 
 Run `calipro report <run_dir>` and read `report/report.md`, then look at the figures (see
@@ -106,6 +121,7 @@ user:
 - the calibrated range for every parameter, and how far it narrowed from the initial range;
 - which parameters barely narrowed (they may be unidentifiable from these data) and which
   hit a bound of their initial range (that bound may be too tight);
+- whether the stability check found the box reproducible across seeds (and the envelope if not);
 - every identifiability warning and the coverage-check result, in plain language (e.g.
   "beta and p trade off; the data constrain beta·p, and 70% of acceptable sets lie outside
   the box");

@@ -391,3 +391,93 @@ def coverage_check(run_dir: str | Path, n: int = 2000, seed: int | None = None,
     _json(cov_dir / "coverage.json", res)
     progress(res["interpretation"])
     return res
+
+
+STABILITY_ADVICE = (
+    "Repeated calibrations with different random seeds gave boxes that do not agree, so the reported box "
+    "depends on the seed rather than only on the data. Do not report a single repeat's box as 'the' calibrated "
+    "range. Options: report the union (envelope) of the repeats; increase n_samples; lower 'terminate' or "
+    "raise 'coverage' so ranges shrink less aggressively; raise 'min_width_fraction'; and run the coverage check "
+    "to see the full acceptable region. Instability usually goes with correlated parameters (a ridge)."
+)
+
+
+def _box_overlap(a, b, log: bool) -> float:
+    """Jaccard overlap (intersection / union length) of two intervals, in log10 space for log parameters."""
+    f = np.log10 if log else (lambda x: x)
+    a0, a1, b0, b1 = (float(f(v)) for v in (a[0], a[1], b[0], b[1]))
+    inter = max(0.0, min(a1, b1) - max(a0, b0))
+    union = max(a1, b1) - min(a0, b0)
+    return 1.0 if union <= 0 else inter / union
+
+
+def stability_check(run_dir: str | Path, repeats: int = 3, min_overlap: float = 0.5, fresh: bool = False,
+                    progress: Callable[[str], None] = print) -> dict:
+    """Is the calibrated box reproducible across random seeds?
+
+    Re-runs the whole calibration ``repeats`` times with different seeds (same config, into
+    ``run_dir/stability/repeat_N``; finished repeats are reused unless ``fresh``), then compares
+    the final boxes of the original run and every repeat parameter by parameter: the smallest
+    pairwise overlap (intersection/union, in log10 space for log parameters), whether all boxes
+    share a common intersection, and their envelope (union).
+    """
+    from .config import load_raw, parse
+    if repeats < 1:
+        raise ValueError("repeats must be >= 1")
+    run_dir = Path(run_dir)
+    state0 = json.loads((run_dir / "state.json").read_text())
+    if state0["status"] == "running":
+        raise ValueError("the original calibration is still running; wait for it to finish")
+    cfg = parse(load_raw(run_dir / "config.yaml"), Path(state0["base_dir"]))
+    st_dir = run_dir / "stability"
+    if fresh and st_dir.exists():
+        shutil.rmtree(st_dir)
+    st_dir.mkdir(exist_ok=True)
+
+    def box_of(state):
+        return state.get("calibrated_ranges") or state["history"][-1]["ranges"]
+
+    runs = [{"repeat": 0, "seed": cfg.seed, "run_dir": str(run_dir), "status": state0["status"],
+             "iterations": len(state0["history"]), "box": box_of(state0)}]
+    for i in range(1, repeats + 1):
+        seed = cfg.seed + 1000 * i
+        rcfg = dataclasses.replace(cfg, seed=seed, output_dir=st_dir / f"repeat_{i}")
+        progress(f"stability check: repeat {i}/{repeats} (seed {seed})")
+        st = run_calibration(rcfg, resume=True, progress=lambda s, i=i: progress(f"  [repeat {i}] {s}"),
+                             make_report=False)
+        runs.append({"repeat": i, "seed": seed, "run_dir": str(rcfg.output_dir), "status": st["status"],
+                     "iterations": len(st["history"]), "box": box_of(st)})
+
+    per_param, unstable = {}, []
+    for p in cfg.parameters:
+        log = p.scale == "log"
+        boxes = [r["box"][p.name] for r in runs]
+        ov = [_box_overlap(boxes[i], boxes[j], log) for i in range(len(boxes)) for j in range(i + 1, len(boxes))]
+        common = [max(b[0] for b in boxes), min(b[1] for b in boxes)]
+        entry = {
+            "boxes": boxes, "min_pairwise_overlap": round(min(ov), 3), "mean_pairwise_overlap": round(float(np.mean(ov)), 3),
+            "common_intersection": common if common[0] <= common[1] else None,
+            "envelope": [min(b[0] for b in boxes), max(b[1] for b in boxes)],
+        }
+        entry["stable"] = entry["min_pairwise_overlap"] >= min_overlap
+        if not entry["stable"]:
+            unstable.append(p.name)
+        per_param[p.name] = entry
+
+    not_conv = [r["repeat"] for r in runs if r["status"] != "converged"]
+    res = {"repeats": runs, "min_overlap_threshold": min_overlap, "per_parameter": per_param,
+           "unstable_parameters": unstable, "non_converged_repeats": not_conv, "stable": not unstable and not not_conv}
+    if res["stable"]:
+        res["interpretation"] = (f"All {len(runs)} calibrations (original + {repeats} repeats) converged and every "
+                                 f"parameter's boxes overlap by at least {min_overlap:.0%}: the calibrated box is reproducible.")
+    else:
+        parts = []
+        if unstable:
+            parts.append("boxes disagree across seeds for " + ", ".join(unstable)
+                         + " (min overlap " + ", ".join(f"{n}={per_param[n]['min_pairwise_overlap']:.0%}" for n in unstable) + ")")
+        if not_conv:
+            parts.append("repeat(s) " + ", ".join(map(str, not_conv)) + " did not converge")
+        res["interpretation"] = "NOT reproducible: " + "; ".join(parts) + ". " + STABILITY_ADVICE
+    _json(st_dir / "stability.json", res)
+    progress(res["interpretation"])
+    return res

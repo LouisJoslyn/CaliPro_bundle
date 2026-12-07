@@ -1,6 +1,6 @@
 {
   "name": "calipro",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "CaliPro calibration protocol for complex models (Joslyn, Kirschner & Linderman 2021).",
   "contextFileName": "AGENTS.md",
   "mcpServers": {

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "calipro"
-version = "0.1.0"
+dynamic = ["version"]
 description = "CaliPro: calibrate complex mechanistic models to data via parameter density estimation (HDR/ADS). Built for LLM agents."
 readme = "README.md"
 license = "MIT"
@@ -13,7 +13,12 @@ requires-python = ">=3.10"
 authors = [{ name = "Louis R. Joslyn" }]
 keywords = ["calibration", "parameter estimation", "agent-based model", "ODE", "highest density region", "MCP", "LLM", "systems biology"]
 classifiers = [
+  "Development Status :: 4 - Beta",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Intended Audience :: Science/Research",
   "Topic :: Scientific/Engineering :: Bio-Informatics",
   "Topic :: Scientific/Engineering :: Mathematics",
@@ -31,6 +36,7 @@ examples = ["scipy>=1.10"]
 dev = ["pytest>=7", "scipy>=1.10", "mcp>=1.2"]
 all = ["mcp>=1.2", "scipy>=1.10"]
 
+
 [project.scripts]
 calipro = "calipro.cli:main"
 calipro-mcp = "calipro.mcp_server:main"
@@ -39,6 +45,14 @@ calipro-mcp = "calipro.mcp_server:main"
 Paper = "https://pmc.ncbi.nlm.nih.gov/articles/PMC7878626/"
 DOI = "https://doi.org/10.1007/s12195-020-00650-z"
 Repository = "https://github.com/LouisJoslyn/CaliPro_bundle"
+Documentation = "https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/AGENTS.md"
+Issues = "https://github.com/LouisJoslyn/CaliPro_bundle/issues"
+
+[tool.hatch.version]
+path = "calipro/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/evals", "/.github", "/legacy", "**/calipro_runs", "**/_smoke_*"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["calipro"]

@@ -31,3 +31,21 @@ def test_predator_prey_reproduces_paper(tmp_path):
     assert Path(res["report"]).exists()
     s = api.sample(res["run_dir"], n=50)
     assert Path(s["file"]).exists() and s["ranges_used"] == "calibrated"
+
+
+def test_stability_check_on_predator_prey(tmp_path):
+    work = tmp_path / "pp"
+    shutil.copytree(EXAMPLE, work, ignore=shutil.ignore_patterns("calipro_runs"))
+    cfg = yaml.safe_load((work / "calipro.yaml").read_text())
+    cfg["sampling"]["n_samples"] = 200
+    (work / "calipro.yaml").write_text(yaml.safe_dump(cfg))
+    res = api.run(work / "calipro.yaml", quiet=True)
+    st = api.stability(res["run_dir"], repeats=1)
+    assert len(st["repeats"]) == 2 and set(st["per_parameter"]) == set(TRUTH)
+    for v in st["per_parameter"].values():
+        assert 0.0 <= v["min_pairwise_overlap"] <= 1.0
+        assert v["envelope"][0] <= v["boxes"][0][0] and v["envelope"][1] >= v["boxes"][0][1]
+    assert "stability_check" in api.summarize(res["run_dir"]) and api.summarize(res["run_dir"])["stability_check"]
+    assert "Stability check" in (Path(res["run_dir"]) / "report" / "report.md").read_text()
+    again = api.stability(res["run_dir"], repeats=1)  # finished repeats are reused
+    assert again["per_parameter"] == st["per_parameter"]

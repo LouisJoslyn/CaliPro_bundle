@@ -39,6 +39,14 @@ def _fmt(v) -> str:
     return str(v)
 
 
+def model_python() -> str:
+    """Interpreter substituted for {python}: $CALIPRO_PYTHON if set, else the one running CaliPro.
+
+    Set CALIPRO_PYTHON when CaliPro runs in an isolated environment (e.g. uvx) but the model
+    needs packages from another Python environment."""
+    return os.environ.get("CALIPRO_PYTHON") or sys.executable
+
+
 def build_command(template: str, values: dict, shell: bool):
     """Substitute ``{name}`` placeholders. Unknown placeholders are left untouched."""
     if shell:
@@ -89,7 +97,7 @@ def run_batch(spec: ModelSpec, evals: pd.DataFrame, iter_dir: Path, iteration: i
     evals.to_csv(params_file, index=False)
     if outputs_file.exists():
         outputs_file.unlink()
-    values = {"python": sys.executable, "params_file": str(params_file), "outputs_file": str(outputs_file),
+    values = {"python": model_python(), "params_file": str(params_file), "outputs_file": str(outputs_file),
               "iteration": iteration, "iter_dir": str(iter_dir), "n_evals": len(evals)}
     cmd = build_command(spec.command, values, spec.shell)
     env = {f"CALIPRO_{k.upper()}": v for k, v in values.items() if k != "python"}
@@ -118,7 +126,7 @@ def run_per_run(spec: ModelSpec, evals: pd.DataFrame, iter_dir: Path, iteration:
         pj.write_text(json.dumps(row, indent=2, default=float))
         if of.exists():
             of.unlink()
-        values = {**row, "python": sys.executable, "params_json": str(pj), "output_file": str(of), "eval_dir": str(edir), "iteration": iteration}
+        values = {**row, "python": model_python(), "params_json": str(pj), "output_file": str(of), "eval_dir": str(edir), "iteration": iteration}
         cmd = build_command(spec.command, values, spec.shell)
         env = {"CALIPRO_PARAMS_JSON": str(pj), "CALIPRO_OUTPUT_FILE": str(of), "CALIPRO_EVAL_DIR": str(edir),
                "CALIPRO_SEED": row["seed"], "CALIPRO_ITERATION": iteration}

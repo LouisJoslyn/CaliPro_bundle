@@ -22,7 +22,7 @@ calibrated **region** of parameter space.
    folder: `method.md`, `pass-set-design.md`, `model-adapters.md`, `config-reference.md`,
    `interpreting-results.md`, `troubleshooting.md`.
 3. Interface: use the CLI (`calipro init | template | validate --smoke | run | status |
-   report | coverage | sample | passing | cite`, all with `--json`), or the MCP server (`calipro-mcp`)
+   report | coverage | stability | sample | passing | cite`, all with `--json`), or the MCP server (`calipro-mcp`)
    if your client supports MCP.
 
 ## Rules for agents

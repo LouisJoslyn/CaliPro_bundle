@@ -269,6 +269,20 @@ def write_report(run_dir: str | Path) -> Path:
     else:
         L += ["", "_Coverage check not run. Run `calipro coverage <run_dir>` to measure how much of the acceptable "
               "parameter space the calibrated box contains (recommended when parameters are correlated)._"]
+    st_p = run_dir / "stability" / "stability.json"
+    if st_p.exists():
+        st = json.loads(st_p.read_text())
+        L += ["", "## Stability check (repeat calibrations with different seeds)", "",
+              f"**{st['interpretation']}**", "",
+              "| parameter | " + " | ".join(f"repeat {r['repeat']} (seed {r['seed']}, {r['status']})" for r in st["repeats"])
+              + " | min overlap | envelope |",
+              "|---|" + "---|" * (len(st["repeats"]) + 2)]
+        for n, v in st["per_parameter"].items():
+            L.append(f"| {n} | " + " | ".join(_fmt_range(b) for b in v["boxes"])
+                     + f" | {v['min_pairwise_overlap']:.0%}{'' if v['stable'] else ' ⚠'} | {_fmt_range(v['envelope'])} |")
+    else:
+        L += ["", "_Stability check not run. Run `calipro stability <run_dir>` to re-run the calibration with other "
+              "seeds and check that the calibrated box is reproducible._"]
     L += ["", "## Pass set definition per iteration", ""]
     for e in hist:
         L.append(f"- iteration {e['iteration']}: " + "; ".join(e["active_rules"]))

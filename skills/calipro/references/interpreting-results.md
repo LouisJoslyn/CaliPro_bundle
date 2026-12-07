@@ -53,6 +53,15 @@ The box is one representative slice. Acceptable values of A range from … to �
 check)." Suggest fixing one parameter of the pair from independent data, reparameterising,
 or collecting data that separates them.
 
+## Stability across seeds
+
+`calipro stability <run_dir>` re-runs the calibration with new seeds. Each repeat's box is
+a sample of what CaliPro could have returned. When parameters trade off, different seeds
+can land on different segments of the ridge and give tight boxes that don't overlap
+(observed in testing: kmax 0.13–0.22, 0.22–0.32 and 0.33–0.49 from three seeds). A tight
+box that is not reproducible is false precision. Report the envelope and say the
+individual boxes disagree.
+
 ## Numbers to report
 
 From `state.json` / `calipro status`:

@@ -166,3 +166,11 @@ def test_pass_correlations_flag_ridges():
     runs = pd.DataFrame({"a": a, "b": b, "passed": True})
     pairs = pass_correlations(cfg, runs)
     assert pairs[0]["rho"] < -0.9
+
+
+def test_box_overlap():
+    from calipro.engine import _box_overlap
+    assert _box_overlap([0, 1], [0, 1], False) == 1.0
+    assert _box_overlap([0, 1], [2, 3], False) == 0.0
+    assert abs(_box_overlap([0, 2], [1, 3], False) - 1 / 3) < 1e-12
+    assert abs(_box_overlap([1, 100], [10, 1000], True) - 1 / 3) < 1e-12

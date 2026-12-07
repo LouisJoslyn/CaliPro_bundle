@@ -49,19 +49,19 @@ initial ranges ─► Latin hypercube sample ─► run model ─► pass/fail v
 It resembles ABC (approximate Bayesian computation) in being likelihood-free and
 rejection-based. It differs by iteratively *narrowing a sampling box* with density
 estimation and by working from a binary pass set definition. The paper and
-[`method.md`](skills/calipro/references/method.md) cover the details.
+[`method.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/skills/calipro/references/method.md) cover the details.
 
 ## What's in the bundle
 
 | Piece | For |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | entry point for any coding agent |
-| [`skills/calipro/`](skills/calipro/SKILL.md) | Agent Skill: the step-by-step procedure, pass set interview, model adapters, interpretation, troubleshooting |
+| [`AGENTS.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/AGENTS.md) | entry point for any coding agent |
+| [`skills/calipro/`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/skills/calipro/SKILL.md) | Agent Skill: the step-by-step procedure, pass set interview, model adapters, interpretation, troubleshooting |
 | `calipro` (Python package) | the engine: LHS, KDE/HDR/ADS (ports of the original MATLAB), pass set rules, model runner, reports |
-| `calipro` CLI | `init · template · validate --smoke · run · status · report · coverage · sample · passing · cite` |
+| `calipro` CLI | `init · template · validate --smoke · run · status · report · coverage · stability · sample · passing · cite` |
 | `calipro-mcp` | MCP server exposing the same functions as tools to any MCP client |
 | `.claude-plugin/`, `.mcp.json`, `gemini-extension.json` | one-step install for Claude Code and Gemini CLI |
-| [`docs/integrations.md`](docs/integrations.md) | setup for Claude, OpenAI (Codex, Agents SDK), Gemini, Cursor/VS Code, others |
+| [`docs/integrations.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/docs/integrations.md) | setup for Claude, OpenAI (Codex, Agents SDK), Gemini, Cursor/VS Code, others |
 | `examples/predator_prey/` | reproduction of the paper's Example 1 |
 | `examples/stochastic_sir/` | stochastic model: per-run mode, replicates, log scales, custom rules |
 | `legacy/matlab/` | the original 2020 MATLAB implementation (supplementary material) |
@@ -78,7 +78,7 @@ calipro run calipro.yaml
 open calipro_runs/predator_prey/report/report.md
 ```
 
-Then connect your LLM ([`docs/integrations.md`](docs/integrations.md)) and ask it something
+Then connect your LLM ([`docs/integrations.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/docs/integrations.md)) and ask it something
 like:
 
 > "Use CaliPro to calibrate my model in `./my_model` to the data in `./data`."
@@ -92,7 +92,7 @@ calibration, and explain the report.
 CaliPro calls your model through a shell command, so anything runnable works: Python, R,
 MATLAB, Julia, C++, Java ABMs, NetLogo, or cluster job scripts. The model reads parameter
 values from a CSV/JSON file that CaliPro writes, and writes its outputs as CSV
-(`time,<output1>,<output2>,…`). [`model-adapters.md`](skills/calipro/references/model-adapters.md)
+(`time,<output1>,<output2>,…`). [`model-adapters.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/skills/calipro/references/model-adapters.md)
 has templates.
 
 ## Reproducing the paper (Example 1, predator–prey)
@@ -119,7 +119,7 @@ The density routines are ports of `ks_density_twice.m`, `find_hdr.m`, `find_hdrc
 number of parameters and outputs and to any modelling language. It adds log-scale
 sampling, stochastic replicates, scheduled pass criteria, and reports. A few small
 deviations from the MATLAB code are listed in
-[`method.md`](skills/calipro/references/method.md#differences-between-this-implementation-and-the-2020-matlab-code).
+[`method.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/skills/calipro/references/method.md#differences-between-this-implementation-and-the-2020-matlab-code).
 
 ## Development
 
@@ -130,4 +130,4 @@ pytest -q          # includes the end-to-end paper reproduction (~15 s)
 
 ## License
 
-MIT (see [`LICENSE`](LICENSE)). Please cite the paper above in scholarly work.
+MIT (see [`LICENSE`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/LICENSE)). Please cite the paper above in scholarly work.

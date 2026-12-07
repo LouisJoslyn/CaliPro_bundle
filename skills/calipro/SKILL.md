@@ -53,6 +53,8 @@ do the same things as the CLI commands below.
    `identifiability_warnings`, run `calipro coverage <run_dir>` and tell the user which
    parameters trade off and how far acceptable values extend beyond the box. Don't skip
    this, and don't infer independence from the final iteration's low correlations.
+   Then run `calipro stability <run_dir>` (re-runs with other seeds; tell the user it
+   costs about 3× the run time). If `stable` is false, report the envelope, not one box.
 9. **Report**: `calipro report <run_dir>`, then read `report/report.md` and the figures and
    explain them (references/interpreting-results.md). Copy numbers from the report. Then `calipro sample <run_dir> -n 1000`
    for downstream use.

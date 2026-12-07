@@ -32,7 +32,7 @@ grid; CaliPro interpolates to the data times.
 
 ### Placeholders and environment
 
-- Placeholders: `{python}` (the interpreter running CaliPro), `{params_file}`,
+- Placeholders: `{python}` (the interpreter running CaliPro, or `$CALIPRO_PYTHON` if set), `{params_file}`,
   `{outputs_file}`, `{iter_dir}`, `{iteration}`, `{n_evals}` (batch); `{params_json}`,
   `{output_file}`, `{eval_dir}`, `{eval_id}`, `{run_id}`, `{replicate}`, `{seed}`, and
   `{<parameter name>}` (per_run).
@@ -106,3 +106,13 @@ them (`sbatch --wait`, `qsub -sync y`), then concatenates the chunk outputs into
 Always run `calipro validate calipro.yaml --smoke`. It runs two simulations and shows the
 outputs found, the outputs the rules expect, each rule's verdict and reason, and the
 per-simulation timing.
+
+## Which Python is `{python}`?
+
+`{python}` is the interpreter running CaliPro. If CaliPro was installed in an isolated
+environment (for example via `uvx`, as the Claude Code plugin and Gemini extension do),
+that interpreter only has CaliPro's own dependencies (numpy, pandas, scipy, matplotlib).
+If the model needs other packages, either write the full path to the right interpreter in
+`command` (e.g. `/path/to/venv/bin/python wrapper.py ...`) or set the environment variable
+`CALIPRO_PYTHON` to it. The smoke test (`calipro validate --smoke`) catches this: an
+`ImportError` in the model log means the wrong interpreter.

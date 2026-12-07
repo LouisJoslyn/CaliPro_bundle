@@ -10,7 +10,7 @@ from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 
 EXPECTED = {"calipro_guide", "calipro_config_template", "calipro_init_project", "calipro_validate_config",
-            "calipro_start_calibration", "calipro_status", "calipro_start_coverage_check", "calipro_report",
+            "calipro_start_calibration", "calipro_status", "calipro_start_coverage_check", "calipro_start_stability_check", "calipro_report",
             "calipro_sample_calibrated", "calipro_passing_parameter_sets", "calipro_citation"}
 
 

@@ -14,7 +14,7 @@ import pandas as pd
 
 from .citation import BIBTEX, CITATION_TEXT
 from .config import ConfigError, load
-from .engine import coverage_check, run_calibration, smoke_test
+from .engine import coverage_check, run_calibration, smoke_test, stability_check
 from .sampling import lhs
 
 
@@ -88,6 +88,7 @@ def summarize(run_dir: str | Path, state: dict | None = None) -> dict:
         "identifiability_warnings": list((state.get("identifiability_warnings") or {}).values()),
         "identifiability_advice": state.get("identifiability_advice"),
         "coverage_check": _coverage(run_dir),
+        "stability_check": _stability(run_dir),
         "report": str(Path(run_dir) / "report" / "report.md") if (Path(run_dir) / "report" / "report.md").exists() else None,
         "log_tail": (Path(run_dir) / "calipro.log").read_text().splitlines()[-8:] if (Path(run_dir) / "calipro.log").exists() else [],
         "citation": CITATION_TEXT,
@@ -100,6 +101,29 @@ def _coverage(run_dir) -> dict | None:
         return None
     c = json.loads(p.read_text())
     return {k: c[k] for k in ("n_simulated", "n_passing", "fraction_of_passing_sets_inside_box", "interpretation")}
+
+
+def _stability(run_dir) -> dict | None:
+    p = Path(run_dir) / "stability" / "stability.json"
+    if not p.exists():
+        return None
+    c = json.loads(p.read_text())
+    return {"stable": c["stable"], "unstable_parameters": c["unstable_parameters"],
+            "non_converged_repeats": c["non_converged_repeats"], "interpretation": c["interpretation"],
+            "envelope": {n: v["envelope"] for n, v in c["per_parameter"].items()}}
+
+
+def stability(run_dir: str | Path, repeats: int = 3, min_overlap: float = 0.5, fresh: bool = False,
+              quiet: bool = True) -> dict:
+    """Run the repeat-stability check (see engine.stability_check) and refresh the report."""
+    res = stability_check(run_dir, repeats=repeats, min_overlap=min_overlap, fresh=fresh,
+                          progress=(lambda s: None) if quiet else print)
+    try:
+        from .report import write_report
+        write_report(run_dir)
+    except Exception:
+        pass
+    return res
 
 
 def coverage(run_dir: str | Path, n: int = 2000, seed: int | None = None, quiet: bool = True) -> dict:

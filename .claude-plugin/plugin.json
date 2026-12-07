@@ -1,6 +1,6 @@
 {
   "name": "calipro",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "CaliPro: calibrate complex mechanistic models (ODE/PDE/ABM, any language) to data via parameter density estimation (HDR/ADS). Skill + MCP server. Please cite Joslyn, Kirschner & Linderman (2021) Cell Mol Bioeng 14:31-47.",
   "author": { "name": "Louis R. Joslyn" },
   "homepage": "https://github.com/LouisJoslyn/CaliPro_bundle",
