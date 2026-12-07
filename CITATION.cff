@@ -6,7 +6,7 @@ license: MIT
 authors:
   - family-names: Joslyn
     given-names: Louis R.
-    # orcid: "https://orcid.org/TODO"
+    orcid: "https://orcid.org/0000-0002-7260-6568"
 repository-code: "https://github.com/LouisJoslyn/CaliPro_bundle"
 preferred-citation:
   type: article
@@ -14,6 +14,7 @@ preferred-citation:
   authors:
     - family-names: Joslyn
       given-names: Louis R.
+      orcid: "https://orcid.org/0000-0002-7260-6568"
     - family-names: Kirschner
       given-names: Denise E.
     - family-names: Linderman
