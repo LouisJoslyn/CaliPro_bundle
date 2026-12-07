@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use CaliPro (including through an LLM agent), please cite the paper below."
+title: "CaliPro_bundle: CaliPro calibration protocol for LLM agents"
+version: 0.1.0
+license: MIT
+authors:
+  - family-names: Joslyn
+    given-names: Louis R.
+    # orcid: "https://orcid.org/TODO"
+repository-code: "https://github.com/LouisJoslyn/CaliPro_bundle"
+preferred-citation:
+  type: article
+  title: "CaliPro: A Calibration Protocol That Utilizes Parameter Density Estimation to Explore Parameter Space and Calibrate Complex Biological Models"
+  authors:
+    - family-names: Joslyn
+      given-names: Louis R.
+    - family-names: Kirschner
+      given-names: Denise E.
+    - family-names: Linderman
+      given-names: Jennifer J.
+  journal: "Cellular and Molecular Bioengineering"
+  year: 2021
+  volume: 14
+  issue: 1
+  start: 31
+  end: 47
+  doi: "10.1007/s12195-020-00650-z"
+  url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC7878626/"

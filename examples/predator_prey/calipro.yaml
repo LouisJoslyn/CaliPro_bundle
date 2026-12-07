@@ -1,0 +1,50 @@
+# Example 1 of Joslyn, Kirschner & Linderman (2021): Lotka-Volterra predator-prey model
+# calibrated to synthetic min/max data (21 timepoints each for prey and predator).
+# Settings mirror the original MATLAB supplementary code (Calibration_Driver_pp.m).
+name: predator_prey
+
+parameters:                       # Table 1 initial ranges
+  - {name: alpha, min: 0.1,   max: 0.9}    # prey intrinsic growth rate
+  - {name: beta,  min: 0.01,  max: 0.1}    # predation rate coefficient
+  - {name: sigma, min: 0.1,   max: 0.99}   # predator mortality rate
+  - {name: delta, min: 0.001, max: 0.1}    # predator reproduction per prey consumed
+
+fixed_parameters:
+  Q0: 30.0     # initial prey (thousands)
+  P0: 5.5      # initial predators (thousands)
+
+model:
+  mode: batch
+  command: "{python} model.py --params {params_file} --out {outputs_file}"
+  timeout: 600
+
+sampling:
+  n_samples: 500
+  seed: 2020
+
+pass_set:
+  # MATLAB: passCriteria = 2 for iterations 1-2, then 1.25 (output >= min/c and <= max*c)
+  rules:
+    - name: prey_in_data_window
+      type: range
+      output: prey
+      data: data/prey.csv
+      lower_factor: 0.5
+      upper_factor: 2.0
+      schedule:
+        - {from_iteration: 3, lower_factor: 0.8, upper_factor: 1.25}
+    - name: predator_in_data_window
+      type: range
+      output: predator
+      data: data/predator.csv
+      lower_factor: 0.5
+      upper_factor: 2.0
+      schedule:
+        - {from_iteration: 3, lower_factor: 0.8, upper_factor: 1.25}
+
+calibration:
+  method: hdr
+  coverage: 0.85
+  terminate: 0.90
+  max_iterations: 10
+  output_dir: calipro_runs/predator_prey

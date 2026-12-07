@@ -1,0 +1,81 @@
+# CaliPro configuration template
+# --------------------------------
+# Relative paths are resolved against the folder containing this file.
+# Full reference: skills/calipro/references/config-reference.md
+# Please cite: Joslyn, Kirschner & Linderman (2021) Cell Mol Bioeng 14(1):31-47,
+#              doi:10.1007/s12195-020-00650-z
+
+name: my_model_calibration
+
+# ---- 1. Parameters to vary, with their INITIAL ranges --------------------------------
+# Use the widest biologically/physically plausible range, including every published
+# estimate. scale: log for parameters spanning orders of magnitude (min must be > 0).
+parameters:
+  - {name: k_growth, min: 0.1,  max: 1.0,  scale: linear}
+  - {name: k_death,  min: 1e-4, max: 1e-1, scale: log}
+
+# Parameters held constant (passed to the model with every run).
+fixed_parameters:
+  initial_cells: 1000
+
+# ---- 2. How to run the model ------------------------------------------------------------
+# The model is ANY program runnable from a shell. Pick one mode:
+#
+# batch:   called once per iteration.
+#          {params_file}  CSV CaliPro writes: eval_id,run_id,replicate,seed,<params...>
+#          {outputs_file} CSV the model must write, wide:  eval_id,time,<out1>,<out2>,...
+#                                           or long:  eval_id,time,output,value
+# per_run: called once per simulation (n_jobs at a time).
+#          {params_json}  JSON CaliPro writes with the parameter values, seed, run_id...
+#          {output_file}  CSV the model must write: time,<out1>,<out2>,...  (or time,output,value)
+#          Every parameter is also available as a placeholder, e.g. {k_growth}, plus {seed}.
+# {python} expands to the Python interpreter running CaliPro (handy for Python models).
+model:
+  mode: batch
+  command: "{python} my_model.py --params {params_file} --out {outputs_file}"
+  workdir: .          # where the command runs
+  timeout: 3600       # seconds per command call (null = no limit)
+  n_jobs: 1           # parallel simulations in per_run mode
+  on_error: fail      # fail = a crashed run counts as "fail"; abort = stop calibration
+
+# ---- 3. Sampling ------------------------------------------------------------------------
+sampling:
+  n_samples: 500                # parameter sets (LHS) per iteration
+  replicates: 1                 # >1 for stochastic models (each set run with different seeds)
+  replicate_pass_fraction: 1.0  # fraction of a set's replicates that must pass
+  seed: 1
+
+# ---- 4. Pass set definition (THE most important step) -----------------------------------
+# A run passes only if EVERY rule passes. Start lenient, tighten later with `schedule`.
+pass_set:
+  rules:
+    - name: cells_match_data
+      type: range                 # output within [min*lower_factor, max*upper_factor] at data times
+      output: cells               # column name in the model output
+      data: data/cells.csv        # CSV: time,min,max  (or time,value with raw replicates)
+      lower_factor: 0.5
+      upper_factor: 2.0
+      schedule:                   # stricter from iteration 3 onward
+        - {from_iteration: 3, lower_factor: 0.8, upper_factor: 1.25}
+
+    # - name: cleared_by_day_200
+    #   type: threshold
+    #   output: bacteria
+    #   op: "<="                  # one of <, <=, >, >=
+    #   value: 1.0e4
+    #   time_range: [150, 200]    # or `time: 200` for a single timepoint
+    #   aggregate: all            # all | any | mean | max | min | final
+
+    # - name: oscillates
+    #   type: python
+    #   function: pass_rules.py:has_oscillation   # f(outputs_df, params_dict, iteration) -> bool
+
+# ---- 5. Calibration settings ---------------------------------------------------------------
+calibration:
+  method: hdr          # hdr (densest interval; default) | hdr_threshold (Hyndman) | ads (pass-minus-fail)
+  coverage: 0.85       # HDR probability mass kept each iteration
+  terminate: 0.90      # stop when MORE than this fraction of runs pass
+  max_iterations: 10
+  min_pass_for_density: 5
+  clip_to_bounds: true # never let a range grow beyond the range sampled in that iteration
+  output_dir: calipro_runs/my_model_calibration

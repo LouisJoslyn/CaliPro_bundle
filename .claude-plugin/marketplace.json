@@ -1,0 +1,11 @@
+{
+  "name": "calipro",
+  "owner": { "name": "Louis R. Joslyn" },
+  "plugins": [
+    {
+      "name": "calipro",
+      "source": "./",
+      "description": "CaliPro calibration protocol for complex models: Agent Skill + MCP server."
+    }
+  ]
+}

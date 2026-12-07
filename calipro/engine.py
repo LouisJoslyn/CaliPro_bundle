@@ -1,0 +1,278 @@
+"""The CaliPro iteration loop (port of Calibration_Driver_pp.m, generalised).
+
+    1. inputs: model, data, initial parameter ranges, pass set definition, termination criterion
+    2. Latin hypercube sample the current ranges
+    3. run the model
+    4. classify each run pass / fail; stop if pass fraction > terminate
+    5. refine each parameter's range with HDR or ADS on the pass (and fail) densities
+    repeat 2-5
+
+Everything is written to ``output_dir`` so runs are inspectable, reproducible
+and resumable (``state.json`` is updated after every iteration).
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import shutil
+import time
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+import pandas as pd
+import yaml
+
+from . import __version__
+from .config import Config
+from .density import refine_range
+from .passset import describe_rules, evaluate
+from .runner import run_model
+from .sampling import lhs
+
+ADVICE_NO_PASS = (
+    "No simulation satisfied the pass set definition, so there is no density to refine. "
+    "Per the CaliPro paper, re-examine the pass set definition first: start more lenient "
+    "(e.g. lower_factor 0.5 / upper_factor 2, or an order of magnitude 0.1 / 10) and tighten "
+    "it in later iterations with a 'schedule'. Also check that initial parameter ranges are wide "
+    "enough, that model output units match the data, and use `calipro report` to see which rule "
+    "fails most often."
+)
+
+
+def _now() -> str:
+    return _dt.datetime.now().isoformat(timespec="seconds")
+
+
+def _json(path: Path, obj) -> None:
+    path.write_text(json.dumps(obj, indent=2, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
+
+
+def make_evals(cfg: Config, ranges: dict, iteration: int) -> pd.DataFrame:
+    rng = np.random.default_rng([cfg.seed, iteration])
+    samples = lhs(rng, ranges, cfg.scales, cfg.n_samples)
+    rows = []
+    seeds = rng.integers(0, 2**31 - 1, size=cfg.n_samples * cfg.replicates)
+    for run_id in range(cfg.n_samples):
+        for rep in range(cfg.replicates):
+            eid = run_id * cfg.replicates + rep
+            row = {"eval_id": eid, "run_id": run_id, "replicate": rep, "seed": int(seeds[eid])}
+            row.update({k: float(v[run_id]) for k, v in samples.items()})
+            row.update(cfg.fixed_parameters)
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def evaluate_iteration(cfg: Config, evals: pd.DataFrame, results: dict, iteration: int):
+    """Return (evaluations table, runs table, combined outputs table)."""
+    rule_names = [r["name"] for r in cfg.rules]
+    eval_rows, out_frames = [], []
+    pnames = cfg.param_names + list(cfg.fixed_parameters)
+    for row in evals.to_dict(orient="records"):
+        res = results[row["eval_id"]]
+        rec = {"eval_id": row["eval_id"], "run_id": row["run_id"], "replicate": row["replicate"], "error": res.error}
+        if res.output is None:
+            rec.update({n: False for n in rule_names})
+            rec.update({f"{n}__reason": "model error" for n in rule_names})
+            rec["passed"] = False
+        else:
+            checks = evaluate(res.output, cfg.rules, {k: row[k] for k in pnames}, iteration)
+            rec.update({n: checks[n][0] for n in rule_names})
+            rec.update({f"{n}__reason": checks[n][1] for n in rule_names})
+            rec["passed"] = all(checks[n][0] for n in rule_names)
+            o = res.output.copy()
+            o.insert(0, "eval_id", row["eval_id"])
+            out_frames.append(o)
+        eval_rows.append(rec)
+    ev = pd.DataFrame(eval_rows)
+    frac = ev.groupby("run_id")["passed"].mean()
+    runs = evals[evals["replicate"] == 0][["run_id"] + cfg.param_names].set_index("run_id").copy()
+    runs["replicate_pass_fraction"] = frac
+    runs["passed"] = frac + 1e-12 >= cfg.replicate_pass_fraction
+    outputs = pd.concat(out_frames, ignore_index=True) if out_frames else pd.DataFrame()
+    return ev, runs.reset_index(), outputs
+
+
+def _load_state(out: Path) -> dict | None:
+    p = out / "state.json"
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def run_calibration(
+    cfg: Config,
+    resume: bool = False,
+    overwrite: bool = False,
+    max_iterations: int | None = None,
+    progress: Callable[[str], None] = print,
+    make_report: bool = True,
+) -> dict:
+    out = cfg.output_dir
+    state = _load_state(out) if out.exists() else None
+    if state and not resume:
+        if not overwrite:
+            raise FileExistsError(
+                f"{out} already holds a calibration (status: {state['status']}). "
+                "Use resume=True (--resume) to continue it or overwrite=True (--overwrite) to start over."
+            )
+        shutil.rmtree(out)
+        state = None
+    out.mkdir(parents=True, exist_ok=True)
+    log_file = out / "calipro.log"
+
+    def log(msg: str) -> None:
+        line = f"[{_now()}] {msg}"
+        with log_file.open("a") as fh:
+            fh.write(line + "\n")
+        progress(line)
+
+    if state is None:
+        (out / "config.yaml").write_text(yaml.safe_dump(cfg.raw, sort_keys=False))
+        state = {
+            "calipro_version": __version__, "name": cfg.name, "status": "running", "started": _now(),
+            "config_path": str(out / "config.yaml"), "base_dir": str(cfg.base_dir),
+            "next_iteration": 1, "ranges": {k: list(v) for k, v in cfg.initial_ranges.items()},
+            "initial_ranges": {k: list(v) for k, v in cfg.initial_ranges.items()},
+            "scales": cfg.scales, "terminate": cfg.terminate, "method": cfg.method, "history": [],
+        }
+    elif state["status"] != "running":
+        if max_iterations is None or max_iterations <= len(state["history"]):
+            log(f"calibration already finished with status '{state['status']}'; nothing to resume")
+            return state
+        state["status"] = "running"
+    max_iter = max_iterations or cfg.max_iterations
+    state["max_iterations"] = max_iter
+    _json(out / "state.json", state)
+    log(f"CaliPro {__version__}: '{cfg.name}', {len(cfg.parameters)} parameters, "
+        f"{cfg.n_samples} samples x {cfg.replicates} replicate(s)/iteration, method={cfg.method}, "
+        f"terminate>{cfg.terminate:.0%}, max_iterations={max_iter}")
+
+    k = state["next_iteration"]
+    while k <= max_iter:
+        ranges = {n: tuple(v) for n, v in state["ranges"].items()}
+        it_dir = out / f"iter_{k:03d}"
+        if it_dir.exists():
+            shutil.rmtree(it_dir)
+        it_dir.mkdir()
+        t0 = time.time()
+        evals = make_evals(cfg, ranges, k)
+        log(f"iteration {k}: running {len(evals)} simulations ({cfg.model.mode} mode)")
+        results = run_model(cfg.model, evals, it_dir, k)
+        ev, runs, outputs = evaluate_iteration(cfg, evals, results, k)
+        ev.to_csv(it_dir / "evaluations.csv", index=False)
+        runs.to_csv(it_dir / "runs.csv", index=False)
+        if not outputs.empty:
+            outputs.to_csv(it_dir / "outputs.csv.gz", index=False)
+
+        n_err = int((ev["error"] != "").sum())
+        n_pass = int(runs["passed"].sum())
+        frac = n_pass / len(runs)
+        rule_fail = {r["name"]: int((~ev[r["name"]].astype(bool)).sum()) for r in cfg.rules}
+        entry = {
+            "iteration": k, "ranges": {n: list(v) for n, v in ranges.items()},
+            "n_runs": len(runs), "n_evaluations": len(ev), "n_passed": n_pass, "pass_fraction": frac,
+            "n_model_errors": n_err, "rule_failures": rule_fail,
+            "active_rules": describe_rules(cfg.rules, k), "seconds": round(time.time() - t0, 2),
+        }
+        log(f"iteration {k}: {n_pass}/{len(runs)} runs passed ({frac:.1%}); model errors: {n_err}; "
+            f"rule failures: {rule_fail}")
+        if n_err:
+            first = ev.loc[ev["error"] != "", "error"].iloc[0]
+            log(f"iteration {k}: first model error: {first}")
+
+        stop = None
+        if n_err == len(ev):
+            stop = ("model_error", f"every simulation failed to run. First error: {ev['error'].iloc[0]}. "
+                    f"Check {it_dir}/model.log (batch) or {it_dir}/runs/*/model.log (per_run).")
+        elif frac > cfg.terminate:
+            stop = ("converged", f"{frac:.1%} of runs passed (> {cfg.terminate:.0%}): calibration complete "
+                    "according to the termination criterion.")
+        elif n_pass == 0:
+            stop = ("no_passing_runs", ADVICE_NO_PASS)
+
+        if stop is None:
+            new_ranges, details = {}, {}
+            pv, fv = runs[runs["passed"]], runs[~runs["passed"]]
+            for p in cfg.parameters:
+                rr = refine_range(pv[p.name].to_numpy(), fv[p.name].to_numpy(), ranges[p.name],
+                                  method=cfg.method, coverage=cfg.coverage, log_scale=p.scale == "log",
+                                  clip_to_bounds=cfg.clip_to_bounds, min_pass_for_density=cfg.min_pass_for_density)
+                new_ranges[p.name] = [rr.low, rr.high]
+                details[p.name] = rr.__dict__
+                if rr.note:
+                    log(f"iteration {k}: {p.name}: {rr.note}")
+            _json(it_dir / "density.json", {"method": cfg.method, "coverage": cfg.coverage, "scales": cfg.scales, "parameters": details})
+            entry["next_ranges"] = new_ranges
+            state["ranges"] = new_ranges
+            log(f"iteration {k}: new ranges " + ", ".join(f"{n}=[{a:.4g}, {b:.4g}]" for n, (a, b) in new_ranges.items()))
+            if k == max_iter:
+                stop = ("max_iterations", f"reached max_iterations={max_iter} before {cfg.terminate:.0%} of runs passed. "
+                        "Inspect the report: consider more iterations, a different method (hdr vs ads), "
+                        "revisiting the pass set definition, or the model structure itself.")
+
+        _json(it_dir / "iteration.json", entry)
+        state["history"].append(entry)
+        state["next_iteration"] = k + 1
+        if stop:
+            state["status"], state["message"] = stop
+            state["finished"] = _now()
+            last = state["history"][-1]
+            state["calibrated_ranges"] = last["ranges"] if stop[0] == "converged" else None
+            state["last_sampled_ranges"] = last["ranges"]
+            state["proposed_next_ranges"] = last.get("next_ranges")
+            _json(out / "state.json", state)
+            log(f"STOP ({stop[0]}): {stop[1]}")
+            break
+        _json(out / "state.json", state)
+        k += 1
+
+    if make_report:
+        try:
+            from .report import write_report
+            path = write_report(out)
+            log(f"report written to {path}")
+        except Exception as exc:  # reporting must never lose a finished calibration
+            log(f"report generation failed: {exc}")
+    return state
+
+
+def smoke_test(cfg: Config, n: int = 2, progress: Callable[[str], None] = print) -> dict:
+    """Run ``n`` simulations at the centre of the initial ranges and check the outputs.
+
+    Intended to be run before a full calibration (``calipro validate --smoke``).
+    """
+    out = cfg.output_dir.parent / f"_smoke_{cfg.name}"
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    centre = {}
+    for p in cfg.parameters:
+        centre[p.name] = float(np.sqrt(p.min * p.max)) if p.scale == "log" else 0.5 * (p.min + p.max)
+    rows = []
+    for i in range(n):
+        row = {"eval_id": i, "run_id": i, "replicate": 0, "seed": 1000 + i, **centre, **cfg.fixed_parameters}
+        rows.append(row)
+    evals = pd.DataFrame(rows)
+    t0 = time.time()
+    results = run_model(cfg.model.__class__(**{**cfg.model.__dict__, "on_error": "fail"}), evals, out, 1)
+    secs = (time.time() - t0) / n
+    report = {"smoke_dir": str(out), "parameters_used": centre, "seconds_per_simulation": round(secs, 3), "simulations": []}
+    needed = sorted({r["output"] for r in cfg.rules if "output" in r})
+    for i, res in results.items():
+        item = {"eval_id": i, "error": res.error}
+        if res.output is not None:
+            cols = [c for c in res.output.columns if c != "time"]
+            item.update({
+                "outputs_found": cols,
+                "missing_outputs_needed_by_rules": [o for o in needed if o not in cols],
+                "time_range": [float(res.output["time"].min()), float(res.output["time"].max())],
+                "n_timepoints": int(len(res.output)),
+                "rule_results": {k: {"passed": v[0], "reason": v[1]} for k, v in evaluate(res.output, cfg.rules, centre, 1).items()},
+            })
+        report["simulations"].append(item)
+    ok = all(not s["error"] and not s.get("missing_outputs_needed_by_rules") for s in report["simulations"])
+    report["ok"] = ok
+    est = secs * cfg.n_samples * cfg.replicates
+    report["estimated_seconds_per_iteration"] = round(est if cfg.model.mode == "batch" else est / max(1, cfg.model.n_jobs), 1)
+    _json(out / "smoke.json", report)
+    progress(json.dumps(report, indent=2))
+    return report

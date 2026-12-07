@@ -1,0 +1,51 @@
+# Stochastic model example: exercises per_run mode, replicates, log-scale parameters,
+# raw-observation data, threshold rules and a custom Python rule.
+name: stochastic_sir
+
+parameters:
+  - {name: beta,  min: 0.05, max: 5.0, scale: log}   # transmission rate (per day)
+  - {name: gamma, min: 0.01, max: 1.0, scale: log}   # recovery rate (per day)
+
+fixed_parameters: {N: 1000, I0: 5}
+
+model:
+  mode: per_run
+  command: "{python} model.py {params_json} {output_file}"
+  n_jobs: 8
+  timeout: 120
+  on_error: fail
+
+sampling:
+  n_samples: 300
+  replicates: 3
+  replicate_pass_fraction: 0.67     # a parameter set passes if >= 2 of 3 replicates pass
+  seed: 7
+
+pass_set:
+  rules:
+    - name: infected_in_data_window
+      type: range
+      output: I
+      data: data/infected_observations.csv   # time,value rows -> min/max envelope per time
+      lower_factor: 0.2      # very lenient first: wide initial ranges, few runs land near the data
+      upper_factor: 5.0
+      lower_offset: 5        # absolute slack so near-zero counts are not over-penalised
+      upper_offset: 5
+      schedule:              # then tighten in two steps
+        - {from_iteration: 2, lower_factor: 0.5, upper_factor: 2.0}
+        - {from_iteration: 3, lower_factor: 0.8, upper_factor: 1.25}
+    - name: epidemic_took_off
+      type: threshold
+      output: R
+      op: ">="
+      value: 500
+      time: 60
+    - name: peak_between_day_10_and_35
+      type: python
+      function: pass_rules.py:peak_in_window
+
+calibration:
+  method: ads
+  terminate: 0.75
+  max_iterations: 8
+  output_dir: calipro_runs/stochastic_sir
