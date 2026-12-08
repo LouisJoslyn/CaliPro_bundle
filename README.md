@@ -1,43 +1,71 @@
-# CaliPro_bundle: CaliPro for LLM agents
+# CaliPro: model calibration your AI agent can run
 
-> **This bundle is built for LLM agents to use.** Bring your own LLM (Claude, ChatGPT/Codex,
-> Gemini, a local model, …), your own mechanistic model (ODE, PDE, agent-based, stochastic;
-> in any language), and your own data. The agent follows the included instructions to
-> calibrate your model with **CaliPro**.
+[![tests](https://github.com/LouisJoslyn/CaliPro_bundle/actions/workflows/tests.yml/badge.svg)](https://github.com/LouisJoslyn/CaliPro_bundle/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/LICENSE)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+[![Paper](https://img.shields.io/badge/paper-Cell%20Mol%20Bioeng%202021-informative.svg)](https://doi.org/10.1007/s12195-020-00650-z)
 
-## 📌 Please cite
+Simulation models in biology (ODEs, agent-based models, stochastic simulators) have dozens
+of uncertain parameters. Their data are rarely clean enough for a likelihood, often only
+ranges from several studies or qualitative outcomes such as "the tumor escapes". **CaliPro**
+is a calibration method I published during my PhD
+([Joslyn, Kirschner & Linderman 2021](https://doi.org/10.1007/s12195-020-00650-z)). It finds
+the *region* of parameter space where a model reproduces the data. This repo packages it so
+that an **AI agent (Claude, ChatGPT/Codex, Gemini, or a local model) can run the whole
+calibration for you**. The agent interviews you about your data, wraps your model (any
+language) without changing it, runs CaliPro, checks the result for identifiability problems,
+and explains the report. It ships as a Python engine with a CLI, an MCP server, an Agent
+Skill and an `AGENTS.md`. If you use it, please [cite the paper](#citation).
 
-If you use CaliPro, through an LLM agent or directly, **please cite the paper**:
+![CaliPro calibrating the predator-prey example: at iteration 1, 2% of model runs fit the data; after 6 iterations, 94% do, and each parameter's range has narrowed around its true value](https://raw.githubusercontent.com/LouisJoslyn/CaliPro_bundle/main/docs/images/hero.png)
+<sub>The paper's predator–prey example, run with this repo
+(`examples/predator_prey`). Each iteration samples the current parameter ranges, keeps the
+runs that fit the data, and narrows each range with density estimation.</sub>
 
-> Joslyn LR, Kirschner DE, Linderman JJ. **CaliPro: A Calibration Protocol That Utilizes
-> Parameter Density Estimation to Explore Parameter Space and Calibrate Complex Biological
-> Models.** *Cellular and Molecular Bioengineering.* 2021;14(1):31–47.
-> doi:[10.1007/s12195-020-00650-z](https://doi.org/10.1007/s12195-020-00650-z).
-> PMCID: [PMC7878626](https://pmc.ncbi.nlm.nih.gov/articles/PMC7878626/). PMID: 33643465.
+## Install and try it
 
-```bibtex
-@article{joslyn2021calipro,
-  title   = {{CaliPro}: A Calibration Protocol That Utilizes Parameter Density Estimation to Explore Parameter Space and Calibrate Complex Biological Models},
-  author  = {Joslyn, Louis R. and Kirschner, Denise E. and Linderman, Jennifer J.},
-  journal = {Cellular and Molecular Bioengineering},
-  year    = {2021}, volume = {14}, number = {1}, pages = {31--47},
-  doi     = {10.1007/s12195-020-00650-z}
-}
+**With Claude Code** (skill and MCP server in one step):
 ```
-(`calipro cite --bibtex` prints this; `CITATION.cff` gives GitHub a "Cite this repository"
-button.)
+/plugin marketplace add LouisJoslyn/CaliPro_bundle
+/plugin install calipro@calipro
+```
+Then ask: *"Use CaliPro to calibrate my model in `./my_model` to the data in `./data`."*
 
-**Agents:** remind the user of this citation whenever you report or save CaliPro results.
+**With any other agent, or by hand** (Python ≥ 3.10):
+```bash
+git clone https://github.com/LouisJoslyn/CaliPro_bundle.git && cd CaliPro_bundle
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[all]"
+cd examples/predator_prey && calipro validate calipro.yaml --smoke && calipro run calipro.yaml
+```
+This reproduces the figure above in about 15 seconds and writes a report to
+`calipro_runs/predator_prey/report/report.md`. To connect Codex, Gemini CLI, Cursor, VS Code
+or the OpenAI Agents SDK, see
+[`docs/integrations.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/docs/integrations.md).
 
----
+## Tested with AI agents
 
-## What CaliPro does
+The [`evals/`](https://github.com/LouisJoslyn/CaliPro_bundle/tree/main/evals) folder gives
+agents a vague request, an unfamiliar model and data with known true parameters, then grades
+the outcome. Two blind scenarios were used: an influenza viral-load model in Python with
+values below the detection limit, and a noisy tumor–immune simulator in R. Claude Opus,
+Sonnet and Haiku each completed the flu scenario through all three interfaces (plugin, MCP
+only, `AGENTS.md` and the CLI) and the tumor scenario through the plugin. With the current
+version, every run:
+- left the user's model unchanged;
+- smoke-tested before the full run, and converged;
+- flagged parameter trade-offs and checked coverage;
+- reminded the user to cite the paper.
 
-Calibrating a complex biological model usually means finding parameter values that make it
-reproduce data. Often the data are ranges from several studies, sparse points, or
-qualitative outcomes, and there is no likelihood to optimise. CaliPro does not hunt for a
-single best fit. It finds the **region of parameter space** in which the model robustly
-reproduces the data:
+Each task cost $0.03–1.40 depending on the model. The failure modes these tests exposed
+became features:
+- **Identifiability warnings:** correlated parameters are flagged during the run.
+- **Coverage check:** measures how much of the acceptable parameter space falls outside
+  the final box.
+- **Stability check:** reruns with new seeds; on the flu model it showed that tight boxes
+  can slide along a parameter ridge.
+
+## How it works
 
 ```
 initial ranges ─► Latin hypercube sample ─► run model ─► pass/fail vs data (pass set definition)
@@ -51,7 +79,7 @@ rejection-based. It differs by iteratively *narrowing a sampling box* with densi
 estimation and by working from a binary pass set definition. The paper and
 [`method.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/skills/calipro/references/method.md) cover the details.
 
-## What's in the bundle
+## What's in the repo
 
 | Piece | For |
 |---|---|
@@ -65,27 +93,6 @@ estimation and by working from a binary pass set definition. The paper and
 | `examples/predator_prey/` | reproduction of the paper's Example 1 |
 | `examples/stochastic_sir/` | stochastic model: per-run mode, replicates, log scales, custom rules |
 | `legacy/matlab/` | the original 2020 MATLAB implementation (supplementary material) |
-
-## Quick start
-
-```bash
-git clone https://github.com/LouisJoslyn/CaliPro_bundle.git && cd CaliPro_bundle
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[all]"
-cd examples/predator_prey
-calipro validate calipro.yaml --smoke
-calipro run calipro.yaml
-open calipro_runs/predator_prey/report/report.md
-```
-
-Then connect your LLM ([`docs/integrations.md`](https://github.com/LouisJoslyn/CaliPro_bundle/blob/main/docs/integrations.md)) and ask it something
-like:
-
-> "Use CaliPro to calibrate my model in `./my_model` to the data in `./data`."
-
-The agent will ask you about your model, data, and parameter ranges. It will design the
-pass set definition with you, wrap your model as a command, smoke-test it, run the
-calibration, and explain the report.
 
 ## Bring your own model
 
@@ -127,6 +134,27 @@ deviations from the MATLAB code are listed in
 pip install -e ".[dev]"
 pytest -q          # includes the end-to-end paper reproduction (~15 s)
 ```
+
+## Citation
+
+If you use CaliPro, through an AI agent or directly, please cite the paper:
+
+> Joslyn LR, Kirschner DE, Linderman JJ. **CaliPro: A Calibration Protocol That Utilizes
+> Parameter Density Estimation to Explore Parameter Space and Calibrate Complex Biological
+> Models.** *Cellular and Molecular Bioengineering.* 2021;14(1):31–47.
+> doi:[10.1007/s12195-020-00650-z](https://doi.org/10.1007/s12195-020-00650-z).
+> PMCID: [PMC7878626](https://pmc.ncbi.nlm.nih.gov/articles/PMC7878626/). PMID: 33643465.
+
+```bibtex
+@article{joslyn2021calipro,
+  title   = {{CaliPro}: A Calibration Protocol That Utilizes Parameter Density Estimation to Explore Parameter Space and Calibrate Complex Biological Models},
+  author  = {Joslyn, Louis R. and Kirschner, Denise E. and Linderman, Jennifer J.},
+  journal = {Cellular and Molecular Bioengineering},
+  year    = {2021}, volume = {14}, number = {1}, pages = {31--47},
+  doi     = {10.1007/s12195-020-00650-z}
+}
+```
+`calipro cite --bibtex` prints the BibTeX, and GitHub's **Cite this repository** button uses `CITATION.cff`.
 
 ## License
 
